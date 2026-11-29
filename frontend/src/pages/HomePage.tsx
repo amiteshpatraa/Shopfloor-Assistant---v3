@@ -18,7 +18,7 @@ import { StateView } from '../components/common/StateView';
 import { StatusPill } from '../components/common/StatusPill';
 import { AppShell } from '../components/layout/AppShell';
 import { getQuickStartCards, submitQuestion } from '../services/api';
-import type { ApiSimulationMode, PlantFunction, QuickStartCard } from '../types';
+import type { PlantFunction, QuickStartCard } from '../types';
 
 const FUNCTION_TABS: { label: PlantFunction; icon: typeof LayoutGrid }[] = [
   { label: 'All plant', icon: LayoutGrid },
@@ -50,7 +50,6 @@ export function HomePage() {
   const [submitting, setSubmitting] = useState(false);
   const [asked, setAsked] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [simMode, setSimMode] = useState<ApiSimulationMode>('normal');
   const [resetTrigger, setResetTrigger] = useState<number | undefined>(undefined);
 
   useEffect(() => {
@@ -78,15 +77,28 @@ export function HomePage() {
     setSubmitting(true);
     try {
       const result = await submitQuestion(question, fnOverride ?? selectedTab);
-      navigate(`/chat/${result.chat.id}`, {
-        state: { animateRunId: result.runId },
-      });
+      // the answer page shows this chat at once, so no second loading screen appears
+      navigate(`/chat/${result.chat.id}`, { state: { chat: result.chat } });
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to submit query.');
     } finally {
       setSubmitting(false);
     }
   };
+
+  // laid out like the answer page, so the question stays in place when the answer arrives
+  if (submitting) {
+    return (
+      <AppShell hideSidebarOnDesktop>
+        <div className="bg-answer-glow h-full overflow-y-auto px-5 pt-[72px] pb-6 sm:px-7">
+          <div className="mx-auto flex w-full max-w-[920px] flex-col gap-4">
+            <PendingQuestion text={asked} />
+            <StateView state="loading" compact title="Agents are working on your question" />
+          </div>
+        </div>
+      </AppShell>
+    );
+  }
 
   return (
     <AppShell>
@@ -127,13 +139,7 @@ export function HomePage() {
 
         {/* Center hero stack */}
         <div className="mx-auto flex w-full max-w-[840px] flex-1 flex-col items-center justify-center py-8">
-          <StatusPill
-            variant="shift"
-            onModeChange={(nextMode) => {
-              setSimMode(nextMode);
-              setErrorMsg(null);
-            }}
-          />
+          <StatusPill />
 
           <h1 className="mt-4 text-center text-[32px] font-bold tracking-[-0.025em] text-[#1c1a22] sm:text-[42px]">
             {getTimeGreeting()}
@@ -145,19 +151,11 @@ export function HomePage() {
           <div className="mt-7 w-full">
             <PromptBox
               variant="home"
-              disabled={submitting}
               resetTrigger={resetTrigger}
               placeholder="Ask anything about your shopfloor"
               onSubmit={(q) => handleAsk(q)}
             />
           </div>
-
-          {submitting && (
-            <div className="mt-5 flex w-full flex-col gap-3">
-              <PendingQuestion text={asked} />
-              <StateView state="loading" compact title="Agents are working on your question" />
-            </div>
-          )}
 
           {errorMsg && (
             <div className="mt-5 w-full">
@@ -172,79 +170,59 @@ export function HomePage() {
             </div>
           )}
 
-          {simMode === 'loading' && (
-            <div className="mt-6 w-full">
-              <StateView state="loading" compact title="Loading quick-start prompts" />
-            </div>
-          )}
-
-          {simMode === 'empty' && (
-            <div className="mt-6 w-full">
-              <StateView
-                state="empty"
-                compact
-                title="No quick-start prompts yet"
-                description="Type any question about production, quality, inventory, shipments, or SOPs above."
-              />
-            </div>
-          )}
-
-          {simMode !== 'loading' && simMode !== 'empty' && (
-            <section aria-labelledby="quick-start-heading" className="mt-8 w-full">
-              <h2
-                id="quick-start-heading"
-                className="mb-2.5 px-0.5 text-[10.5px] font-semibold tracking-[0.08em] text-[#5f5955] uppercase"
-              >
-                Quick start
-              </h2>
-              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
-                {cards.map((card) => {
-                  const matchesTab =
-                    selectedTab === 'All plant' || card.plantFunction === selectedTab;
-                  const CardIcon = CARD_ICONS[card.category];
-                  return (
-                    <button
-                      key={card.id}
-                      type="button"
-                      disabled={submitting}
-                      onClick={() => handleAsk(card.question, card.plantFunction)}
-                      className={`focus-ring shadow-soft-card group rounded-[18px] border bg-white/95 px-5 py-4 text-left transition hover:-translate-y-0.5 hover:shadow-[0_16px_34px_-10px_rgba(28,26,34,0.1)] disabled:opacity-60 ${
-                        matchesTab
-                          ? 'border-[#1c1a22]/5 opacity-100'
-                          : 'border-[#1c1a22]/4 opacity-60 hover:opacity-100'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-1.5">
-                          <CardIcon
-                            className={`h-3.5 w-3.5 ${
-                              card.categoryTone === 'alert'
-                                ? 'text-[#a04a1c]'
-                                : 'text-[#3f4fb0]'
-                            }`}
-                          />
-                          <span
-                            className={`text-[10.5px] font-semibold tracking-[0.06em] uppercase ${
-                              card.categoryTone === 'alert'
-                                ? 'text-[#a04a1c]'
-                                : 'text-[#3f4fb0]'
-                            }`}
-                          >
-                            {card.category}
-                          </span>
-                        </div>
-                        <ArrowUpRight className="h-3.5 w-3.5 text-[#5f5955]/50 transition group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-[#1c1a22]" />
+          <section aria-labelledby="quick-start-heading" className="mt-8 w-full">
+            <h2
+              id="quick-start-heading"
+              className="mb-2.5 px-0.5 text-[10.5px] font-semibold tracking-[0.08em] text-[#5f5955] uppercase"
+            >
+              Quick start
+            </h2>
+            <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+              {cards.map((card) => {
+                const matchesTab =
+                  selectedTab === 'All plant' || card.plantFunction === selectedTab;
+                const CardIcon = CARD_ICONS[card.category];
+                return (
+                  <button
+                    key={card.id}
+                    type="button"
+                    onClick={() => handleAsk(card.question, card.plantFunction)}
+                    className={`focus-ring shadow-soft-card group rounded-[18px] border bg-white/95 px-5 py-4 text-left transition hover:-translate-y-0.5 hover:shadow-[0_16px_34px_-10px_rgba(28,26,34,0.1)] ${
+                      matchesTab
+                        ? 'border-[#1c1a22]/5 opacity-100'
+                        : 'border-[#1c1a22]/4 opacity-60 hover:opacity-100'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5">
+                        <CardIcon
+                          className={`h-3.5 w-3.5 ${
+                            card.categoryTone === 'alert'
+                              ? 'text-[#a04a1c]'
+                              : 'text-[#3f4fb0]'
+                          }`}
+                        />
+                        <span
+                          className={`text-[10.5px] font-semibold tracking-[0.06em] uppercase ${
+                            card.categoryTone === 'alert'
+                              ? 'text-[#a04a1c]'
+                              : 'text-[#3f4fb0]'
+                          }`}
+                        >
+                          {card.category}
+                        </span>
                       </div>
-                      <div className="mt-1.5 text-[14.5px] font-bold text-[#1c1a22]">
-                        {card.title}
-                      </div>
-                      <div className="mt-0.5 text-[12.5px] text-[#5f5955]">{card.subtitle}</div>
-                    </button>
-                  );
-                })}
-              </div>
-            </section>
-          )}
+                      <ArrowUpRight className="h-3.5 w-3.5 text-[#5f5955]/50 transition group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-[#1c1a22]" />
+                    </div>
+                    <div className="mt-1.5 text-[14.5px] font-bold text-[#1c1a22]">
+                      {card.title}
+                    </div>
+                    <div className="mt-0.5 text-[12.5px] text-[#5f5955]">{card.subtitle}</div>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
         </div>
       </div>
     </AppShell>

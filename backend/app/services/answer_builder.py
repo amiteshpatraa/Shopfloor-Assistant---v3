@@ -1,6 +1,7 @@
 """Turns model plans into answer parts. Numbers and references come from evidence, never from model text."""
 import re
 
+from ..agents.schemas import ChartPlan
 from .sql_tool import MAX_ROWS
 
 QUANTITY = re.compile(r"(^|_)(qty|minutes)$")  # columns that are safe to add up
@@ -24,15 +25,21 @@ def grounding(claims: str, evidence: list) -> tuple[int, list[str]]:
     return pct, missing
 
 
+def _tidy(value: float):
+    """312.0 reads as 312. SQL ROUND() returns decimals even for whole minutes."""
+    value = round(value, 2)
+    return int(value) if value == int(value) else value
+
+
 def totals(result: dict) -> list[str]:
     """Row counts and quantity totals, overall and per repeated value. Code does the adding, so the model never has to."""
     rows, columns = result["rows"], result["columns"]
     if not 1 < len(rows) < MAX_ROWS:  # a capped result would give wrong totals
         return []
-    amounts = [i for i, c in enumerate(columns) if QUANTITY.search(c) and all(isinstance(r[i], int) for r in rows)]
+    amounts = [i for i, c in enumerate(columns) if QUANTITY.search(c) and all(isinstance(r[i], (int, float)) for r in rows)]
 
     def line(label: str, members: list) -> str:
-        sums = "".join(f", {columns[i]} {sum(r[i] for r in members)}" for i in amounts)
+        sums = "".join(f", {columns[i]} {_tidy(sum(r[i] for r in members))}" for i in amounts)
         return f"{label}: {len(members)} rows{sums}"
 
     lines = [line("All rows", rows)]
@@ -57,14 +64,19 @@ def pick(results: list[dict], index: int, columns: list[str]):
     return [[row[i] for i in at] for row in result["rows"]]
 
 
-def build_chart(plan, results: list[dict]) -> dict | None:
+def build_chart(plan, results: list[dict], limit: int = 12) -> dict | None:
     names = plan.value_columns[: 1 if plan.type != "bar" else 2]
     rows = pick(results, plan.query, [plan.label_column, *names])
     if not rows or not all(isinstance(v, (int, float)) for row in rows for v in row[1:]):
         return None
+    if len({r[0] for r in rows}) < len(rows) and all(QUANTITY.search(n) for n in names):  # one bar per label
+        sums: dict = {}
+        for label, *values in rows:
+            sums[label] = [a + b for a, b in zip(sums.get(label, [0] * len(values)), values)]
+        rows = [[label, *values] for label, values in sums.items()]
     if plan.type == "pareto":
         rows = sorted(rows, key=lambda r: -r[1])
-    rows = rows[:12]
+    rows = rows[:limit]
     labels = [str(r[0]) for r in rows]
     series = []
     for i, name in enumerate(names, start=1):
@@ -84,6 +96,45 @@ def build_chart(plan, results: list[dict]) -> dict | None:
     if plan.highlight_label in labels:
         chart["highlightIndex"] = labels.index(plan.highlight_label)
     return chart
+
+
+def detail_chart(results: list[dict], limit: int = 20) -> dict | None:
+    """For a chart request the model drew nothing for: bars labelled with every short text column that varies."""
+    for result in results:
+        rows, columns = result["rows"], result["columns"]
+        if not rows:
+            continue
+        every = range(len(columns))
+        numeric = [i for i in every if not columns[i].endswith("_id") and all(isinstance(r[i], (int, float)) for r in rows)]
+        values = [i for i in numeric if QUANTITY.search(columns[i])][:2] or numeric[-1:]
+        text = [i for i in every if all(isinstance(r[i], str) and len(r[i]) <= 45 for r in rows)]
+        shown = ([i for i in text if len({r[i] for r in rows}) > 1] or text)[:3]
+        if not values or not shown:
+            continue
+        named = [[" · ".join(re.sub(r"^\d{4}-", "", r[i]) for i in shown), *(r[i] for i in values)] for r in rows]
+        names = [columns[i] for i in values]
+        label_count = len({r[0] for r in named})
+        title = f"{', '.join(names)} by {', '.join(columns[i] for i in shown)}".replace("_", " ").capitalize()
+        if label_count > limit:
+            title += f" (first {limit} of {label_count})"
+        plan = ChartPlan(type="bar", title=title, query=0, label_column="", value_columns=names, highlight_label="")
+        return build_chart(plan, [{"columns": ["", *names], "rows": named}], limit)
+    return None
+
+
+def split_as_asked(results: list[dict], question: str) -> list[dict]:
+    """Results split by two or more things the question names, such as machine and reason."""
+    words = {w.removesuffix("s") for w in re.findall(r"[a-z]+", question.lower())}
+
+    def named(result: dict) -> int:
+        count = 0
+        for i, column in enumerate(result["columns"]):
+            parts = [p for p in column.split("_") if p != "name"]
+            values = {row[i] for row in result["rows"]}
+            count += bool(parts) and parts[-1] in words and len(values) > 1 and all(isinstance(v, str) for v in values)
+        return count
+
+    return [r for r in results if named(r) >= 2]
 
 
 def build_table(plan, results: list[dict]) -> dict | None:

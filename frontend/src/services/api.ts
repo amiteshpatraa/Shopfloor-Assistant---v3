@@ -1,7 +1,6 @@
 import { QUICK_START_CARDS } from '../data/quickStart';
 import type {
   AgentEvent,
-  ApiSimulationMode,
   ChatSession,
   DataSourceItem,
   EvaluationCase,
@@ -15,27 +14,6 @@ import type {
  * Single data gateway for the entire frontend.
  * Talks to the FastAPI backend in /backend through the Vite `/api` proxy.
  */
-
-let simulationMode: ApiSimulationMode = 'normal';
-
-const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
-export function getSimulationMode(): ApiSimulationMode {
-  return simulationMode;
-}
-
-export function setSimulationMode(mode: ApiSimulationMode): void {
-  simulationMode = mode;
-}
-
-/** Lets the "Demo data" menu preview the loading, empty and error states. */
-async function checkSimulation(): Promise<'empty' | 'ok'> {
-  if (simulationMode === 'loading') await delay(1400);
-  if (simulationMode === 'error') {
-    throw new Error('Preview of the error state. Choose "Normal data" to continue.');
-  }
-  return simulationMode === 'empty' ? 'empty' : 'ok';
-}
 
 /** Returns null on 404 and throws a readable message on every other failure. */
 async function request<T>(path: string, body?: unknown): Promise<T | null> {
@@ -69,12 +47,10 @@ export async function getQuickStartCards(): Promise<QuickStartCard[]> {
 }
 
 export async function getRecentChats(): Promise<ChatSession[]> {
-  if ((await checkSimulation()) === 'empty') return [];
   return (await request<ChatSession[]>('/chats')) ?? [];
 }
 
 export async function getChatSession(chatId: string): Promise<ChatSession | null> {
-  if ((await checkSimulation()) === 'empty') return null;
   return request<ChatSession>(`/chats/${encodeURIComponent(chatId)}`);
 }
 
@@ -83,7 +59,6 @@ export async function submitQuestion(
   plantFunction: PlantFunction = 'All plant',
   existingChatId?: string,
 ): Promise<{ chat: ChatSession; runId: string; isPresetSample: boolean }> {
-  await checkSimulation();
   const result = await request<{ chat: ChatSession; runId: string; isPresetSample: boolean }>(
     '/ask',
     { question, plantFunction, chatId: existingChatId },
@@ -93,7 +68,6 @@ export async function submitQuestion(
 }
 
 export async function getRunSummary(runId = 'latest'): Promise<RunSummary | null> {
-  if ((await checkSimulation()) === 'empty') return null;
   return request<RunSummary>(`/runs/${encodeURIComponent(runId)}`);
 }
 
@@ -142,16 +116,13 @@ export async function getEvaluationData(): Promise<EvaluationData> {
     },
     cases: [],
   };
-  if ((await checkSimulation()) === 'empty') return empty;
   return (await request<EvaluationData>('/evaluation')) ?? empty;
 }
 
 export async function getRunLogs(): Promise<RunSummary[]> {
-  if ((await checkSimulation()) === 'empty') return [];
   return (await request<RunSummary[]>('/runs')) ?? [];
 }
 
 export async function getDataSources(): Promise<DataSourceItem[]> {
-  if ((await checkSimulation()) === 'empty') return [];
   return (await request<DataSourceItem[]>('/sources')) ?? [];
 }

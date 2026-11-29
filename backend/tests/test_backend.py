@@ -14,6 +14,8 @@ os.environ["CACHE_ENABLED"] = "true"
 # fixed model names, so the tests do not depend on what backend/.env says
 os.environ.update(GEMINI_MODEL="main-model", GEMINI_FAST_MODEL="fast-model", GEMINI_FALLBACK_MODELS="backup-model",
                   NVIDIA_API_KEY="", GROQ_API_KEY="", OPENROUTER_API_KEY="")
+# never the real database from backend/.env. TEST_DATABASE_URL runs the tests on a throwaway Postgres.
+os.environ["DATABASE_URL"] = os.getenv("TEST_DATABASE_URL", "")
 
 import httpx  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
@@ -34,9 +36,10 @@ NO_FOCUS = {"line": "", "part": "", "customer": "", "period": ""}
 
 class FakeModel:
     def __init__(self, intent="data", queries=None, verdicts=None, summary="Line 2 made 318 of 400 units.",
-                 standalone="", focus=None, refs=(), busy=()):
+                 standalone="", focus=None, refs=(), busy=(), no_chart=False):
         self.intent, self.summary, self.standalone, self.refs, self.busy = intent, summary, standalone, list(refs), busy
         self.focus = {**NO_FOCUS, **(focus or {})}
+        self.no_chart = no_chart
         self.queries = queries or [[PRODUCTION_SQL]]
         self.verdicts = verdicts or [True]
         self.calls, self.prompts = [], []
@@ -58,7 +61,7 @@ class FakeModel:
                         "actions": ["Check the Line 2 die."], "used_refs": ["R1"]},
             "Draft": {
                 "summary": self.summary, "highlight": "318 of 400", "kpis": [],
-                "chart": None if self.intent == "knowledge" else
+                "chart": None if self.intent == "knowledge" or self.no_chart else
                          {"type": "bar", "title": "Units", "query": 0, "label_column": "line_name",
                           "value_columns": ["plan", "actual"], "highlight_label": "Line 2"},
                 "table": None, "used_refs": self.refs, "remember": ["Line 2 is behind plan."],
@@ -71,6 +74,9 @@ class BackendTest(unittest.TestCase):
     def setUp(self):
         for name in ("shopfloor.db", "app.db"):
             (config.data_dir() / name).unlink(missing_ok=True)
+        if os.environ["DATABASE_URL"]:
+            with storage.app_db() as conn:
+                storage.execute(conn, "DELETE FROM docs ")
         llm._cooling.clear()
         seed.ensure_seeded()
         self.client = TestClient(app)
@@ -219,6 +225,42 @@ class BackendTest(unittest.TestCase):
         self.assertEqual(again.calls, ["Route"])
         self.assertEqual(chat["memory"]["openQuestion"], "Why is Line 2 behind plan today?")
         self.assertEqual(len(self.client.get("/api/chats").json()), 1)
+
+    def test_chart_request_is_never_a_quick_reply(self):
+        chat, _ = self.ask(FakeModel(focus={"line": "Line 2"}))
+        chat, run = self.ask(FakeModel(intent="quick"), question="i want in chart form", chatId=chat["id"])
+        self.assertEqual(chat["memory"]["focus"], {"line": "Line 2"})  # a quick reply's blank focus must not wipe it
+        answer = chat["turns"][1]["answer"]
+        self.assertIn("chart", answer)
+        self.assertIn("data", self.steps(run, "done"))
+        self.assertIn("How is production today?", answer["understoodAs"])  # keeps the earlier topic
+        chat, _ = self.ask(FakeModel(intent="quick"), question="plot it", chatId=chat["id"])
+        self.assertEqual(chat["memory"]["openQuestion"].count("(about:"), 1)  # topics do not nest
+        chat, _ = self.ask(FakeModel(intent="quick"), question="what can you tell me", chatId=chat["id"])
+        self.assertEqual(chat["turns"][3]["answer"]["kind"], "quick")  # other small talk is untouched
+
+    def test_chart_is_drawn_when_the_model_skips_it(self):
+        _, run = self.ask(FakeModel(no_chart=True), question="Show production as a graph")
+        chat = self.client.get("/api/chats").json()[0]
+        self.assertIn("chart", chat["turns"][0]["answer"])
+
+        columns = ["event_date", "machine_name", "reason_name", "downtime_minutes"]
+        rows = [["2026-01-02", "M1", "Jam", 20], ["2026-01-02", "M1", "Jam", 18], ["2026-01-03", "M2", "Jam", 5]]
+        result = [{"columns": columns, "rows": rows}]
+        chart = answer_builder.detail_chart(result)
+        self.assertEqual(chart["labels"], ["01-02 · M1", "01-03 · M2"])  # the reason is the same on every row
+        self.assertEqual(chart["series"][0]["values"], [38, 5])
+        decimals = {"columns": columns, "rows": [[*r[:3], float(r[3])] for r in rows]}  # as SQL ROUND() returns them
+        self.assertIn("All rows: 3 rows, downtime_minutes 43", answer_builder.totals(decimals))
+        self.assertTrue(answer_builder.split_as_asked(result, "which machines and on what date"))
+        self.assertFalse(answer_builder.split_as_asked(result, "downtime events by date"))
+
+    def test_answer_without_requested_chart_is_not_reused(self):
+        fake = FakeModel(summary="Line 2 is behind plan.")
+        with mock.patch.object(answer_builder, "build_chart", return_value=None):
+            self.ask(fake, question="Show production as a graph")
+            _, again = self.ask(fake, question="Show production as a graph")
+        self.assertIn("verifier", self.steps(again, "done"))  # ran again, not served from the answer cache
 
     def test_busy_model_falls_back(self):
         fake = FakeModel(busy=(llm.model(),))

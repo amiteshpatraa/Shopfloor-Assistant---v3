@@ -1,10 +1,11 @@
 """Supervisor: understands the question in the context of the chat and picks the agents."""
+import hashlib
 import re
 import time
 from datetime import date
 
 from .. import config
-from ..database import storage
+from ..database import seed, storage
 from ..services import documents, llm, memory, prompts
 from . import common
 from .schemas import Route
@@ -26,8 +27,10 @@ PLAN = {
 def answer_key(question: str, plant_function: str) -> str:
     # ponytail: exact match after normalising case, spacing and punctuation. Add embedding similarity if hit rate is low.
     normal = " ".join(re.sub(r"[^\w%\-\s]", " ", question.lower()).split())
-    files = [config.plant_db(), *documents.files(), *sorted(config.PROMPT_DIR.glob("*.md"))]
-    version = [date.today().isoformat(), *(f.stat().st_mtime_ns for f in files)]  # any change = new key
+    files = [*documents.files(), *sorted(config.PROMPT_DIR.glob("*.md"))]
+    # any change = new key. Contents, not file times: those differ between servers sharing one cache
+    version = [date.today().isoformat(), seed.version(),
+               *(hashlib.sha256(f.read_bytes()).hexdigest() for f in files)]
     return llm.digest(version, llm.model(), llm.model(True), plant_function, normal)
 
 
@@ -35,7 +38,17 @@ def ask_route(state: State):
     history = "\n".join(f"Q: {t['question']}\nA: {t['summary']}" for t in state["history"]) or "none"
     prompt = (f"Selected plant area: {state['plant_function']}\nConversation memory:\n{memory.describe(state['memory'])}\n"
               f"Recent history:\n{history}\n\nQuestion: {state['question']}")
-    return llm.generate(prompts.load("supervisor"), prompt, Route, fast=True, use_cache=state["use_cache"])
+    reply = llm.generate(prompts.load("supervisor"), prompt, Route, fast=True, use_cache=state["use_cache"])
+    plan = reply.value
+    if plan.intent == "quick" and state["history"] and common.CHART.search(state["question"]):  # weak models refuse
+        topic = state["memory"].get("openQuestion", "")
+        if " (about: " in topic:  # an earlier chart request: keep only its topic, do not nest
+            topic = topic.split(" (about: ", 1)[1].removesuffix(")")
+        plan.intent = "data"  # the app draws charts, so this is a request for data
+        plan.standalone_question = state["question"] + (f" (about: {topic})" if topic else "")
+        kept = state["memory"].get("focus", {})  # a quick reply often leaves focus blank
+        plan.focus = plan.focus.model_copy(update={k: v for k, v in kept.items() if not getattr(plan.focus, k)})
+    return reply
 
 
 def run(state: State) -> dict:

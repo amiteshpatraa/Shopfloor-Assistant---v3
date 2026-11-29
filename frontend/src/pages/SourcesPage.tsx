@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Database, FileText } from 'lucide-react';
 import { StateView } from '../components/common/StateView';
-import { StatusPill } from '../components/common/StatusPill';
 import { AppShell } from '../components/layout/AppShell';
 import { getDataSources } from '../services/api';
 import type { DataSourceItem } from '../types';
@@ -43,10 +42,9 @@ export function SourcesPage() {
               <h1 className="text-[22px] font-bold tracking-tight text-[#1c1a22]">
                 Data sources
               </h1>
-              <StatusPill variant="compact" onModeChange={loadSources} />
             </div>
             <p className="mt-0.5 text-[13px] text-[#5f5955]">
-              Linked plant tables (demo data) and indexed PDF documents used by the agents.
+              Linked plant tables and indexed PDF documents used by the agents.
             </p>
           </div>
 

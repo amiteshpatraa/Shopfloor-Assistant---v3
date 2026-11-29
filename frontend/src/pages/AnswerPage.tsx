@@ -5,7 +5,6 @@ import { AnswerCard } from '../components/answer/AnswerCard';
 import { PendingQuestion } from '../components/common/PendingQuestion';
 import { PromptBox } from '../components/common/PromptBox';
 import { StateView } from '../components/common/StateView';
-import { StatusPill } from '../components/common/StatusPill';
 import { AppShell } from '../components/layout/AppShell';
 import { MeshPanel } from '../components/mesh/MeshPanel';
 import { getChatSession, submitQuestion } from '../services/api';
@@ -14,18 +13,22 @@ import type { ChatSession } from '../types';
 export function AnswerPage() {
   const { id } = useParams<{ id: string }>();
   const location = useLocation();
-  const [chat, setChat] = useState<ChatSession | null>(null);
-  const [loading, setLoading] = useState(true);
+  const handedOver = (location.state as { chat?: ChatSession } | null)?.chat;
+  const preloaded = handedOver?.id === id ? handedOver : null;
+  const [chat, setChat] = useState<ChatSession | null>(preloaded ?? null);
+  const [loading, setLoading] = useState(!preloaded);
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState<string | null>(null);
   const [failedSend, setFailedSend] = useState<{ question: string; message: string } | null>(null);
-  const [panelOpen, setPanelOpen] = useState(true);
-  const [activeRunId, setActiveRunId] = useState<string | null>(null);
+  const [panelOpen, setPanelOpen] = useState(false);
+  const [activeRunId, setActiveRunId] = useState<string | null>(
+    preloaded?.turns.at(-1)?.runId ?? null,
+  );
   const threadEndRef = useRef<HTMLDivElement | null>(null);
 
-  const loadChat = async () => {
+  const loadChat = async (quietly = false) => {
     if (!id) return;
-    setLoading(true);
+    setLoading(!quietly);
     setError(null);
     setFailedSend(null);
     try {
@@ -43,7 +46,7 @@ export function AnswerPage() {
   };
 
   useEffect(() => {
-    loadChat();
+    loadChat(Boolean(preloaded));
   }, [id]);
 
   useEffect(() => {
@@ -64,7 +67,6 @@ export function AnswerPage() {
       const res = await submitQuestion(question, chat.plantFunction, chat.id);
       setChat({ ...res.chat });
       setActiveRunId(res.runId);
-      setPanelOpen(true);
     } catch (err) {
       // keep the conversation on screen and offer to send the same question again
       const message = err instanceof Error ? err.message : 'Failed to send follow-up.';
@@ -75,10 +77,6 @@ export function AnswerPage() {
   };
 
   const context = Object.values(chat?.memory?.focus ?? {});
-
-  const animateState = Boolean(
-    (location.state as { animateRunId?: string } | null)?.animateRunId,
-  );
 
   return (
     <AppShell hideSidebarOnDesktop>
@@ -96,12 +94,6 @@ export function AnswerPage() {
             </Link>
 
             <div className="flex items-center gap-3">
-              <StatusPill
-                variant="compact"
-                onModeChange={() => {
-                  loadChat();
-                }}
-              />
               {!panelOpen && activeRunId && (
                 <button
                   type="button"
@@ -130,7 +122,7 @@ export function AnswerPage() {
                   state="error"
                   title="Could not load answer"
                   description={error}
-                  onRetry={loadChat}
+                  onRetry={() => loadChat()}
                 />
               )}
 
@@ -210,7 +202,7 @@ export function AnswerPage() {
           <div className="h-[460px] shrink-0 overflow-hidden border-t border-[#1c1a22]/6 lg:h-full lg:border-t-0">
             <MeshPanel
               runId={activeRunId}
-              animate={animateState || (chat?.turns.length ?? 0) > 1}
+              animate
               onClose={() => setPanelOpen(false)}
             />
           </div>

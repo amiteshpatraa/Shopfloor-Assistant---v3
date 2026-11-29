@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Search } from 'lucide-react';
 import { StateView } from '../components/common/StateView';
-import { StatusPill } from '../components/common/StatusPill';
 import { AppShell } from '../components/layout/AppShell';
 import { AGENTS, AGENT_ROLES } from '../components/mesh/agents';
 import { getRunLogs } from '../services/api';
@@ -58,7 +57,6 @@ export function LogsPage() {
           <div>
             <div className="flex items-center gap-2.5">
               <h1 className="text-[22px] font-bold tracking-tight text-[#1c1a22]">Logs</h1>
-              <StatusPill variant="compact" onModeChange={loadLogs} />
             </div>
             <p className="mt-0.5 text-[13px] text-[#5f5955]">
               Inspect every assistant run. Click any row to open its Agent mesh trace.

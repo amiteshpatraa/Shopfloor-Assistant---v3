@@ -172,5 +172,3 @@ export type DataSourceItem = {
   description: string;
 };
 
-export type ApiSimulationMode = 'normal' | 'loading' | 'empty' | 'error';
-

@@ -35,6 +35,14 @@ def run(state: State) -> dict:
                           for k in draft.kpis[:4]]
     if draft.chart and (chart := answer_builder.build_chart(draft.chart, results)):
         answer["chart"] = chart
+    wants_chart = bool(common.CHART.search(f"{state['question']} {state['standalone']}"))
+    if wants_chart:  # code draws it when the model drew nothing, or left out details the question names
+        asked = f"{state['question']} {state['standalone']}"
+        chart = answer_builder.detail_chart(answer_builder.split_as_asked(results, asked))
+        if not chart and "chart" not in answer:
+            chart = answer_builder.detail_chart(results)
+        if chart:
+            answer["chart"] = chart
     if draft.table and (table := answer_builder.build_table(draft.table, results)):
         answer["table"] = table
     if insight:
@@ -72,7 +80,7 @@ def run(state: State) -> dict:
         llm.forget(reply.key)
         if insight:
             llm.forget(insight["key"])
-    elif llm.cache_enabled():
+    elif llm.cache_enabled() and not (wants_chart and "chart" not in answer):  # never replay a missing chart
         with storage.app_db() as conn:
             storage.put(conn, "answer", state["cache_key"], {
                 "answer": answer, "grounded": grounded, "findings": draft.remember[:2], "focus": new_memory["focus"]})

@@ -18,6 +18,7 @@ TIMEOUT_S = 40
 COOLDOWN_S = 120
 SINGLE_MODEL_TRIES = 4  # with no backup model, a busy one is asked again
 RETRY_WAIT_S = 2
+CALL_BUDGET_S = 90  # no new model is tried after this, so a request ends before the host cuts it off (300 s)
 MAX_WAIT_S = 45  # longest wait when a rate limit says when to come back
 # 403/404: model not available to this key. The rest: busy, rate limited or server trouble.
 TRY_NEXT = {403, 404, 408, 429, 500, 502, 503, 504}
@@ -188,7 +189,10 @@ def generate(system: str, prompt: str, out: type[BaseModel], *, fast: bool = Fal
     order = chain(fast)
     if len(order) == 1:
         order *= SINGLE_MODEL_TRIES
+    began = time.monotonic()
     for attempt, model_id in enumerate(order):
+        if time.monotonic() - began > CALL_BUDGET_S:
+            break
         if attempt and model_id == order[attempt - 1]:
             hint = re.search(r"retry in (\d+)s", cause)  # sent with rate limit errors
             time.sleep(min(int(hint[1]) + 1, MAX_WAIT_S) if hint else RETRY_WAIT_S)

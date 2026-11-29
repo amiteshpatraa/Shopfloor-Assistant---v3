@@ -1,9 +1,12 @@
 """Small helpers shared by the agents."""
 import json
+import re
 import time
 
 from ..services import answer_builder
 
+# ponytail: English keywords only; the prompts cover other wordings
+CHART = re.compile(r"\b(chart|graph|plot|visuali[sz]e|visuali[sz]ation)s?\b", re.IGNORECASE)
 AGENTS = ("supervisor", "assistant", "data", "knowledge", "verifier", "business", "writer")
 
 

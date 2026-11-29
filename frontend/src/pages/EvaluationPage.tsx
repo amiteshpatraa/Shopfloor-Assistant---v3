@@ -3,7 +3,6 @@ import { useNavigate } from 'react-router-dom';
 import { CheckCircle2, XCircle } from 'lucide-react';
 import { KpiCard } from '../components/common/KpiCard';
 import { StateView } from '../components/common/StateView';
-import { StatusPill } from '../components/common/StatusPill';
 import { AppShell } from '../components/layout/AppShell';
 import { getEvaluationData } from '../services/api';
 import type { EvaluationCase, EvaluationMetrics } from '../types';
@@ -45,7 +44,6 @@ export function EvaluationPage() {
               <h1 className="text-[22px] font-bold tracking-tight text-[#1c1a22]">
                 Evaluation
               </h1>
-              <StatusPill variant="compact" onModeChange={loadEval} />
             </div>
             <p className="mt-0.5 text-[13px] text-[#5f5955]">
               Benchmark quality across routing accuracy, correctness, groundedness, latency, and token cost.

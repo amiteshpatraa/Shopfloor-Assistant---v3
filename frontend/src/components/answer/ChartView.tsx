@@ -7,6 +7,12 @@ type ChartViewProps = {
 };
 
 export function ChartView({ chart }: ChartViewProps) {
+  // Many bars or long names do not fit under a vertical axis, so those bars run sideways.
+  const sideways =
+    chart.type === 'bar' && (chart.labels.length > 6 || chart.labels.some((l) => l.length > 18));
+  const height = sideways
+    ? Math.max(205, chart.labels.length * (chart.series.length * 16 + 12) + 30)
+    : 205;
   const containerRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -144,7 +150,7 @@ export function ChartView({ chart }: ChartViewProps) {
       }
 
       // Default: grouped bar chart matching design/answer.png
-      return {
+      const grouped: echarts.EChartsOption = {
         tooltip: commonTooltip,
         grid: { left: 12, right: 12, top: 14, bottom: 34 },
         xAxis: buildXAxisLabels(),
@@ -190,6 +196,22 @@ export function ChartView({ chart }: ChartViewProps) {
           };
         }),
       };
+      if (!sideways) return grouped;
+      return {
+        ...grouped,
+        grid: { left: 4, right: 44, top: 4, bottom: 4, containLabel: true },
+        xAxis: { type: 'value', show: false, min: 0 },
+        yAxis: { ...buildXAxisLabels(), inverse: true },
+        series: (grouped.series as echarts.BarSeriesOption[]).map((s) => ({
+          ...s,
+          barWidth: 14,
+          label: { show: true, position: 'right', color: '#5f5955', fontSize: 11 },
+          data: (s.data as { value: number; itemStyle: object }[]).map((d) => ({
+            ...d,
+            itemStyle: { ...d.itemStyle, borderRadius: [0, 6, 6, 0] },
+          })),
+        })),
+      };
     };
 
     instance.setOption(buildOption());
@@ -203,14 +225,15 @@ export function ChartView({ chart }: ChartViewProps) {
       observer.disconnect();
       instance.dispose();
     };
-  }, [chart]);
+  }, [chart, sideways]);
 
   return (
     <div
       ref={containerRef}
       role="img"
       aria-label={`${chart.title} chart`}
-      className="h-[205px] w-full"
+      className="w-full"
+      style={{ height }}
     />
   );
 }

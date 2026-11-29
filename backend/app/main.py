@@ -1,5 +1,4 @@
 """HTTP API used by the React app."""
-import json
 import os
 import re
 import sqlite3
@@ -89,13 +88,11 @@ def runs():
 @app.get("/api/runs/{run_id}")
 def run_detail(run_id: str):
     if run_id == "latest":
-        if found := storage.latest("run", 1):
-            return _run(*found[0])
+        found = next(iter(storage.latest("run", 1)), None)
     else:
-        with storage.app_db() as conn:
-            row = conn.execute("SELECT created, doc FROM docs WHERE kind = 'run' AND id = ?", (run_id,)).fetchone()
-        if row:
-            return _run(row[0], json.loads(row[1]))
+        found = storage.row("run", run_id)
+    if found:
+        return _run(*found)
     raise HTTPException(404, "Run not found")
 
 

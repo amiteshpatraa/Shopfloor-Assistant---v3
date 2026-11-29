@@ -86,7 +86,6 @@ Include 4 sample questions: production vs plan, rejection Pareto, parts below sa
 - Works on laptop and projector; usable on tablet.
 - Loading, empty and error states on every screen.
 - Keyboard accessible with readable contrast.
-- "Demo data" label visible.
 - No API keys or real company data in the code.
 
 ## 10. Done when

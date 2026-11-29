@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowRight, Play } from 'lucide-react';
 import { StateView } from '../components/common/StateView';
-import { StatusPill } from '../components/common/StatusPill';
 import { AppShell } from '../components/layout/AppShell';
 import { AGENTS, focusRole, graphShape, nodeStatesFrom } from '../components/mesh/agents';
 import { MeshGraph } from '../components/mesh/MeshGraph';
@@ -91,7 +90,6 @@ export function AgentMeshPage() {
               <h1 className="text-[22px] font-bold tracking-tight text-[#1c1a22]">
                 Agent mesh
               </h1>
-              <StatusPill variant="compact" onModeChange={loadData} />
             </div>
             <p className="mt-0.5 text-[13px] text-[#5f5955]">
               Click any node to inspect its input, routing reason, tool call, output, time, and tokens.
