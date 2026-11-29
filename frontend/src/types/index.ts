@@ -1,4 +1,11 @@
-export type AgentRole = 'supervisor' | 'data' | 'knowledge' | 'verifier' | 'writer';
+export type AgentRole =
+  | 'supervisor'
+  | 'assistant'
+  | 'data'
+  | 'knowledge'
+  | 'verifier'
+  | 'business'
+  | 'writer';
 
 export type NodeStatus = 'waiting' | 'running' | 'done' | 'skipped' | 'failed';
 
@@ -13,6 +20,7 @@ export type AgentEvent = {
   durationMs?: number;
   tokens?: number;
   subtitle?: string;
+  model?: string;
   isRetry?: boolean;
 };
 
@@ -42,6 +50,29 @@ export type TableSpec = {
   rows: (string | number)[][];
 };
 
+/** A document section the answer relied on. Built by the backend from the PDF, not by the model. */
+export type Reference = {
+  id: string;
+  file: string;
+  title: string;
+  section: string;
+  page: number;
+  excerpt: string;
+  url: string;
+};
+
+export type BusinessView = {
+  findings: string[];
+  impact: string;
+  actions: string[];
+};
+
+export type ReasoningStep = {
+  agent: AgentRole;
+  status: NodeStatus;
+  text: string;
+};
+
 export type Answer = {
   summary: string;
   highlightSummaryParts?: { text: string; bold?: boolean }[];
@@ -50,6 +81,11 @@ export type Answer = {
   table?: TableSpec;
   sources: string[];
   verified: boolean;
+  kind?: 'quick';
+  understoodAs?: string;
+  analysis?: BusinessView;
+  references?: Reference[];
+  reasoning?: ReasoningStep[];
 };
 
 export type PlantFunction = 'All plant' | 'Production' | 'Quality' | 'Inventory' | 'Shipment';
@@ -73,7 +109,15 @@ export type ChatTurn = {
   timestamp: string;
 };
 
+/** What the backend remembers about a conversation. */
+export type ChatMemory = {
+  focus: Partial<Record<'line' | 'part' | 'customer' | 'period', string>>;
+  openQuestion: string;
+  findings: string[];
+};
+
 export type ChatSession = {
+  memory?: ChatMemory;
   id: string;
   title: string;
   subtitle: string;

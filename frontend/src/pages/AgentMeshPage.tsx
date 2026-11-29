@@ -4,18 +4,11 @@ import { ArrowRight, Play } from 'lucide-react';
 import { StateView } from '../components/common/StateView';
 import { StatusPill } from '../components/common/StatusPill';
 import { AppShell } from '../components/layout/AppShell';
-import { MeshGraph, type MeshNodeState } from '../components/mesh/MeshGraph';
+import { AGENTS, focusRole, graphShape, nodeStatesFrom } from '../components/mesh/agents';
+import { MeshGraph } from '../components/mesh/MeshGraph';
 import { NodeInspector } from '../components/mesh/NodeInspector';
 import { getRunLogs, getRunSummary, streamRunEvents } from '../services/api';
 import type { AgentEvent, AgentRole, RunSummary } from '../types';
-
-const INITIAL_STATES: Record<AgentRole, MeshNodeState> = {
-  supervisor: { status: 'waiting', subtitle: 'Waiting' },
-  data: { status: 'waiting', subtitle: 'Waiting' },
-  knowledge: { status: 'waiting', subtitle: 'Waiting' },
-  verifier: { status: 'waiting', subtitle: 'Waiting' },
-  writer: { status: 'waiting', subtitle: 'Waiting' },
-};
 
 export function AgentMeshPage() {
   const { runId } = useParams<{ runId: string }>();
@@ -60,10 +53,9 @@ export function AgentMeshPage() {
         if (ev.status === 'running' || ev.status === 'failed') {
           setSelectedRole(ev.agent);
         } else if (ev.agent === 'writer' && ev.status === 'done') {
-          const usedData = currentRun.events.some(
-            (e) => e.agent === 'data' && e.status === 'done',
-          );
-          setSelectedRole(usedData ? 'data' : 'knowledge');
+          setSelectedRole(focusRole(currentRun.events));
+        } else if (ev.agent === 'assistant') {
+          setSelectedRole('assistant');
         }
       },
       () => {},
@@ -72,16 +64,7 @@ export function AgentMeshPage() {
     return () => stop();
   }, [currentRun, replayCount]);
 
-  const nodeStates = useMemo(() => {
-    const next: Record<AgentRole, MeshNodeState> = { ...INITIAL_STATES };
-    for (const ev of eventsSoFar) {
-      next[ev.agent] = {
-        status: ev.status,
-        subtitle: ev.subtitle ?? ev.status,
-      };
-    }
-    return next;
-  }, [eventsSoFar]);
+  const nodeStates = useMemo(() => nodeStatesFrom(eventsSoFar), [eventsSoFar]);
 
   const latestByRole = useMemo(() => {
     const map: Partial<Record<AgentRole, AgentEvent>> = {};
@@ -94,7 +77,7 @@ export function AgentMeshPage() {
   }, [eventsSoFar]);
 
   const hasRetryLoop = useMemo(
-    () => eventsSoFar.some((ev) => ev.status === 'failed' || ev.isRetry),
+    () => eventsSoFar.some((ev) => ev.isRetry),
     [eventsSoFar],
   );
 
@@ -169,7 +152,7 @@ export function AgentMeshPage() {
             <StateView
               state="empty"
               title="No agent runs recorded"
-              description="Ask a question on the Home screen to watch the Supervisor, Data Analyst, Knowledge, Verifier, and Writer agents execute."
+              description="Ask a question on the Home screen to watch the agents work."
             />
           )}
 
@@ -187,6 +170,7 @@ export function AgentMeshPage() {
                 </div>
 
                 <MeshGraph
+                  shape={graphShape(currentRun.events)}
                   nodeStates={nodeStates}
                   selectedRole={selectedRole}
                   onSelectRole={setSelectedRole}
@@ -241,8 +225,8 @@ export function AgentMeshPage() {
                             : 'border-[#1c1a22]/5 bg-[#fbf9f8] hover:bg-[#f4f1ee]'
                         }`}
                       >
-                        <span className="font-semibold capitalize text-[#1c1a22]">
-                          {ev.agent}
+                        <span className="font-semibold text-[#1c1a22]">
+                          {AGENTS[ev.agent].label}
                           {ev.isRetry ? ' (retry)' : ''}
                         </span>
                         <span className="text-[#5f5955]">{ev.subtitle ?? ev.status}</span>

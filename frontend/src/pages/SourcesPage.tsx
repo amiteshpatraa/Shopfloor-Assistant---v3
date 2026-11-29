@@ -46,7 +46,7 @@ export function SourcesPage() {
               <StatusPill variant="compact" onModeChange={loadSources} />
             </div>
             <p className="mt-0.5 text-[13px] text-[#5f5955]">
-              Mock plant SQL tables and indexed SOP files available to the Data analyst and Knowledge agents.
+              Linked plant tables (demo data) and indexed PDF documents used by the agents.
             </p>
           </div>
 

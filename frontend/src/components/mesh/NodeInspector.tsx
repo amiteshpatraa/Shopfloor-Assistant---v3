@@ -1,12 +1,5 @@
 import type { AgentEvent, AgentRole } from '../../types';
-
-const ROLE_LABELS: Record<AgentRole, string> = {
-  supervisor: 'SUPERVISOR',
-  data: 'DATA ANALYST',
-  knowledge: 'KNOWLEDGE',
-  verifier: 'VERIFIER',
-  writer: 'WRITER',
-};
+import { AGENTS } from './agents';
 
 type NodeInspectorProps = {
   role: AgentRole;
@@ -15,7 +8,7 @@ type NodeInspectorProps = {
 };
 
 export function NodeInspector({ role, event, fullPage = false }: NodeInspectorProps) {
-  const title = ROLE_LABELS[role];
+  const title = AGENTS[role].label;
   const isAlert = role === 'supervisor' || event?.status === 'failed';
 
   return (
@@ -31,6 +24,7 @@ export function NodeInspector({ role, event, fullPage = false }: NodeInspectorPr
         {fullPage && event?.durationMs !== undefined && (
           <span className="text-[11px] font-medium text-[#5f5955]">
             {(event.durationMs / 1000).toFixed(1)} s · {event.tokens ?? 0} tok
+            {event.model ? ` · ${event.model}` : ''}
           </span>
         )}
       </div>

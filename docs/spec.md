@@ -11,8 +11,10 @@ A chat assistant for intelligent manufacturing. A user asks about production, qu
 - Built at zero cost, using free API tiers and dummy data only.
 - Code stays simple, readable and easy to review.
 
-## 3. Current phase: frontend only
-Build the UI with mock data. No LLM calls, database or login yet. The backend comes next and must plug in without UI changes.
+## 3. Current phase: backend connected
+The frontend now uses the FastAPI backend in `backend/`. Setup steps are in [../backend/README.md](../backend/README.md). No login yet. This is the original brief: frontend paths below are now under `frontend/`, and `src/mocks/` has been removed.
+
+SQL and SOP search use SQLite only (no Chroma), and Gemini is called directly (no LiteLLM).
 
 ## 4. Tech stack
 | Part | Choice |

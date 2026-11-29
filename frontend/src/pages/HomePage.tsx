@@ -12,6 +12,7 @@ import {
   ShieldCheck,
   Truck,
 } from 'lucide-react';
+import { PendingQuestion } from '../components/common/PendingQuestion';
 import { PromptBox } from '../components/common/PromptBox';
 import { StateView } from '../components/common/StateView';
 import { StatusPill } from '../components/common/StatusPill';
@@ -47,6 +48,7 @@ export function HomePage() {
   const [selectedTab, setSelectedTab] = useState<PlantFunction>('All plant');
   const [cards, setCards] = useState<QuickStartCard[]>([]);
   const [submitting, setSubmitting] = useState(false);
+  const [asked, setAsked] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [simMode, setSimMode] = useState<ApiSimulationMode>('normal');
   const [resetTrigger, setResetTrigger] = useState<number | undefined>(undefined);
@@ -72,6 +74,7 @@ export function HomePage() {
 
   const handleAsk = async (question: string, fnOverride?: PlantFunction) => {
     setErrorMsg(null);
+    setAsked(question);
     setSubmitting(true);
     try {
       const result = await submitQuestion(question, fnOverride ?? selectedTab);
@@ -149,12 +152,19 @@ export function HomePage() {
             />
           </div>
 
+          {submitting && (
+            <div className="mt-5 flex w-full flex-col gap-3">
+              <PendingQuestion text={asked} />
+              <StateView state="loading" compact title="Agents are working on your question" />
+            </div>
+          )}
+
           {errorMsg && (
             <div className="mt-5 w-full">
               <StateView
                 state="error"
                 compact
-                title="Could not process question"
+                title={`Could not answer: ${asked}`}
                 description={errorMsg}
                 onRetry={() => setErrorMsg(null)}
                 actionLabel="Dismiss"

@@ -1,16 +1,36 @@
 import { Check, Database, FileText } from 'lucide-react';
 import type { Answer } from '../../types';
 import { KpiCard } from '../common/KpiCard';
+import { BusinessViewBlock } from './BusinessViewBlock';
 import { ChartView } from './ChartView';
 import { DataTable } from './DataTable';
+import { ReasoningTrace } from './ReasoningTrace';
+import { ReferenceList } from './ReferenceList';
 
 type AnswerCardProps = {
   answer: Answer;
 };
 
 export function AnswerCard({ answer }: AnswerCardProps) {
+  // documents listed under "Reference sources" need no second chip
+  const chips = answer.sources.filter(
+    (src) => !answer.references?.some((ref) => src.endsWith(ref.file)),
+  );
+
   return (
     <article className="shadow-soft-card rounded-[22px] border border-[#1c1a22]/5 bg-white px-5 py-5 sm:px-7 sm:py-6">
+      {answer.kind === 'quick' && (
+        <div className="mb-1.5 text-[11px] font-semibold tracking-wider text-[#5f5955] uppercase">
+          Quick reply
+        </div>
+      )}
+      {answer.understoodAs && (
+        <p className="mb-2 text-[12px] text-[#5f5955]">
+          <span className="font-semibold">Understood as: </span>
+          {answer.understoodAs}
+        </p>
+      )}
+
       {/* Summary */}
       <p className="text-[14.5px] leading-relaxed text-[#1c1a22]">
         {answer.highlightSummaryParts
@@ -70,9 +90,15 @@ export function AnswerCard({ answer }: AnswerCardProps) {
         </div>
       )}
 
+      {answer.analysis && <BusinessViewBlock view={answer.analysis} />}
+
+      {answer.references && answer.references.length > 0 && (
+        <ReferenceList references={answer.references} />
+      )}
+
       {/* Sources and verification badge */}
-      <div className="mt-5 flex flex-wrap items-center gap-2">
-        {answer.sources.map((src) => {
+      <div className="mt-5 flex flex-wrap items-center gap-2 empty:hidden">
+        {chips.map((src) => {
           const isDoc = src.includes('SOP') || src.includes('.pdf') || src.includes('EHS');
           return (
             <span
@@ -95,6 +121,10 @@ export function AnswerCard({ answer }: AnswerCardProps) {
           </span>
         )}
       </div>
+
+      {answer.reasoning && answer.reasoning.length > 0 && (
+        <ReasoningTrace steps={answer.reasoning} />
+      )}
     </article>
   );
 }

@@ -19,7 +19,7 @@ type SidebarProps = {
 
 const NAV_ITEMS = [
   { label: 'Assistant', to: '/', matchPrefix: '/', icon: MessageSquare },
-  { label: 'Agent mesh', to: '/mesh/run-prod-today', matchPrefix: '/mesh', icon: Workflow },
+  { label: 'Agent mesh', to: '/mesh/latest', matchPrefix: '/mesh', icon: Workflow },
   { label: 'Evaluation', to: '/evaluation', matchPrefix: '/evaluation', icon: CheckCircle2 },
   { label: 'Logs', to: '/logs', matchPrefix: '/logs', icon: ScrollText },
   { label: 'Data sources', to: '/sources', matchPrefix: '/sources', icon: Database },

@@ -4,16 +4,9 @@ import { Search } from 'lucide-react';
 import { StateView } from '../components/common/StateView';
 import { StatusPill } from '../components/common/StatusPill';
 import { AppShell } from '../components/layout/AppShell';
+import { AGENTS, AGENT_ROLES } from '../components/mesh/agents';
 import { getRunLogs } from '../services/api';
 import type { AgentRole, RunSummary } from '../types';
-
-const AGENT_BADGE_LABEL: Record<AgentRole, string> = {
-  supervisor: 'Supervisor',
-  data: 'Data analyst',
-  knowledge: 'Knowledge',
-  verifier: 'Verifier',
-  writer: 'Writer',
-};
 
 export function LogsPage() {
   const navigate = useNavigate();
@@ -108,9 +101,11 @@ export function LogsPage() {
             className="focus-ring rounded-[14px] border border-[#1c1a22]/8 bg-white px-3.5 py-2.5 text-[13px] font-medium text-[#1c1a22] shadow-sm"
           >
             <option value="all">All agents</option>
-            <option value="data">Data analyst</option>
-            <option value="knowledge">Knowledge (SOP)</option>
-            <option value="verifier">Verifier</option>
+            {AGENT_ROLES.map((role) => (
+              <option key={role} value={role}>
+                {AGENTS[role].label}
+              </option>
+            ))}
           </select>
         </div>
 
@@ -182,7 +177,7 @@ export function LogsPage() {
                                 key={ag}
                                 className="rounded-full bg-[#f4f1ee] px-2.5 py-0.5 text-[11px] font-medium text-[#5f5955]"
                               >
-                                {AGENT_BADGE_LABEL[ag]}
+                                {AGENTS[ag].label}
                               </span>
                             ))}
                           </div>

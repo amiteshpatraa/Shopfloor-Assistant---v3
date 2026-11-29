@@ -10,28 +10,27 @@ import {
   type Node,
   type NodeProps,
 } from '@xyflow/react';
-import {
-  BookOpen,
-  Compass,
-  Database,
-  MessageSquare,
-  PenLine,
-  ShieldCheck,
-} from 'lucide-react';
+import { MessageSquare } from 'lucide-react';
 import type { AgentRole, NodeStatus } from '../../types';
+import { AGENTS, type GraphShape, type MeshNodeState } from './agents';
 
-const ROLE_ICON: Record<AgentRole, typeof Compass> = {
-  supervisor: Compass,
-  data: Database,
-  knowledge: BookOpen,
-  verifier: ShieldCheck,
-  writer: PenLine,
-};
+// Fixed node sizes and handle points: React Flow then never has to measure a node, which
+// matters because nodes are rebuilt on every agent event.
+const NODE_WIDTH = 148;
 
-export type MeshNodeState = {
-  status: NodeStatus;
-  subtitle: string;
-};
+function sized(node: Node<AgentNodeData>): Node<AgentNodeData> {
+  const width = NODE_WIDTH;
+  const height = node.id === 'query' ? 40 : 52;
+  return {
+    ...node,
+    width,
+    height,
+    handles: [
+      { type: 'target', position: Position.Top, x: width / 2, y: 0, width: 1, height: 1 },
+      { type: 'source', position: Position.Bottom, x: width / 2, y: height, width: 1, height: 1 },
+    ],
+  };
+}
 
 type AgentNodeData = {
   label: string;
@@ -45,7 +44,7 @@ type AgentNodeData = {
 function AgentNodeCard({ data }: NodeProps<Node<AgentNodeData>>) {
   if (data.role === 'query') {
     return (
-      <div className="flex min-w-[138px] items-center justify-center gap-1.5 rounded-[13px] bg-[#1c1a35] px-5 py-2.5 text-[12.5px] font-semibold text-white shadow-[0_10px_24px_-8px_rgba(28,26,53,0.45)]">
+      <div className="flex h-full w-full items-center justify-center gap-1.5 rounded-[13px] bg-[#1c1a35] px-5 py-2.5 text-[12.5px] font-semibold text-white shadow-[0_10px_24px_-8px_rgba(28,26,53,0.45)]">
         <MessageSquare className="h-3.5 w-3.5 text-white/85" />
         <span>{data.label}</span>
         <Handle type="source" position={Position.Bottom} className="!opacity-0" />
@@ -53,7 +52,7 @@ function AgentNodeCard({ data }: NodeProps<Node<AgentNodeData>>) {
     );
   }
 
-  const RoleIcon = ROLE_ICON[data.role];
+  const RoleIcon = AGENTS[data.role].icon;
 
   const isSupervisor = data.role === 'supervisor';
   const isSkipped = data.status === 'skipped';
@@ -85,7 +84,7 @@ function AgentNodeCard({ data }: NodeProps<Node<AgentNodeData>>) {
 
   return (
     <div
-      className={`min-w-[132px] cursor-pointer rounded-[14px] border-[1.5px] px-3.5 py-2 text-center transition ${containerClass} ${selectedRing}`}
+      className={`flex h-full w-full cursor-pointer flex-col justify-center rounded-[14px] border-[1.5px] px-2 text-center transition ${containerClass} ${selectedRing}`}
     >
       <Handle type="target" position={Position.Top} className="!opacity-0" />
       <div className="flex items-center justify-center gap-1.5 text-[12.5px] font-bold">
@@ -114,7 +113,21 @@ function AgentNodeCard({ data }: NodeProps<Node<AgentNodeData>>) {
 
 const nodeTypes = { agentNode: AgentNodeCard };
 
+const ROWS: Record<GraphShape, AgentRole[][]> = {
+  quick: [['supervisor'], ['assistant']],
+  standard: [['supervisor'], ['data', 'knowledge'], ['verifier'], ['writer']],
+  analysis: [['supervisor'], ['data', 'knowledge'], ['verifier'], ['business'], ['writer']],
+};
+
+function edgeColor(status: NodeStatus) {
+  if (status === 'running') return '#3f4fb0';
+  if (status === 'failed') return '#a04a1c';
+  if (status === 'waiting') return '#d4cfca';
+  return '#7e8ee8';
+}
+
 type MeshGraphProps = {
+  shape: GraphShape;
   nodeStates: Record<AgentRole, MeshNodeState>;
   selectedRole: AgentRole;
   onSelectRole: (role: AgentRole) => void;
@@ -123,6 +136,7 @@ type MeshGraphProps = {
 };
 
 export function MeshGraph({
+  shape,
   nodeStates,
   selectedRole,
   onSelectRole,
@@ -131,170 +145,75 @@ export function MeshGraph({
 }: MeshGraphProps) {
   const nodes: Node<AgentNodeData>[] = useMemo(() => {
     const xCenter = fullPage ? 220 : 128;
-    const xLeft = fullPage ? 105 : 42;
-    const xRight = fullPage ? 335 : 210;
+    const spread = fullPage ? 115 : 82;
+    const x = xCenter - NODE_WIDTH / 2;
     const yStep = fullPage ? 94 : 76;
 
-    return [
-      {
-        id: 'query',
-        type: 'agentNode',
-        position: { x: xCenter - 68, y: 8 },
-        data: { label: 'User query', role: 'query', status: 'done' },
-        draggable: false,
-      },
-      {
-        id: 'supervisor',
-        type: 'agentNode',
-        position: { x: xCenter - 68, y: 8 + yStep },
-        data: {
-          label: 'Supervisor',
-          role: 'supervisor',
-          status: nodeStates.supervisor.status,
-          subtitle: nodeStates.supervisor.subtitle,
-          selected: selectedRole === 'supervisor',
-        },
-        draggable: false,
-      },
-      {
-        id: 'data',
-        type: 'agentNode',
-        position: { x: xLeft - 42, y: 8 + yStep * 2 },
-        data: {
-          label: 'Data analyst',
-          role: 'data',
-          status: nodeStates.data.status,
-          subtitle: nodeStates.data.subtitle,
-          selected: selectedRole === 'data',
-        },
-        draggable: false,
-      },
-      {
-        id: 'knowledge',
-        type: 'agentNode',
-        position: { x: xRight - 42, y: 8 + yStep * 2 },
-        data: {
-          label: 'Knowledge',
-          role: 'knowledge',
-          status: nodeStates.knowledge.status,
-          subtitle: nodeStates.knowledge.subtitle,
-          selected: selectedRole === 'knowledge',
-        },
-        draggable: false,
-      },
-      {
-        id: 'verifier',
-        type: 'agentNode',
-        position: { x: xCenter - 68, y: 8 + yStep * 3 },
-        data: {
-          label: 'Verifier',
-          role: 'verifier',
-          status: nodeStates.verifier.status,
-          subtitle: nodeStates.verifier.subtitle,
-          selected: selectedRole === 'verifier',
-        },
-        draggable: false,
-      },
-      {
-        id: 'writer',
-        type: 'agentNode',
-        position: { x: xCenter - 68, y: 8 + yStep * 4 },
-        data: {
-          label: 'Writer',
-          role: 'writer',
-          status: nodeStates.writer.status,
-          subtitle: nodeStates.writer.subtitle,
-          selected: selectedRole === 'writer',
-        },
-        draggable: false,
-      },
-    ];
-  }, [nodeStates, selectedRole, fullPage]);
+    const query: Node<AgentNodeData> = {
+      id: 'query',
+      type: 'agentNode',
+      position: { x, y: 8 },
+      data: { label: 'User query', role: 'query', status: 'done' },
+      draggable: false,
+    };
+    const agents = ROWS[shape].flatMap((row, level) =>
+      row.map(
+        (role, column): Node<AgentNodeData> => ({
+          id: role,
+          type: 'agentNode',
+          position: {
+            x: row.length > 1 ? x + (column === 0 ? -spread : spread) : x,
+            y: 8 + yStep * (level + 1),
+          },
+          data: {
+            label: AGENTS[role].label,
+            role,
+            status: nodeStates[role].status,
+            subtitle: nodeStates[role].subtitle,
+            selected: selectedRole === role,
+          },
+          draggable: false,
+        }),
+      ),
+    );
+    return [query, ...agents];
+  }, [shape, nodeStates, selectedRole, fullPage]);
 
   const edges: Edge[] = useMemo(() => {
-    const isDataSkipped = nodeStates.data.status === 'skipped';
-    const isKnowledgeSkipped = nodeStates.knowledge.status === 'skipped';
-
-    const edgeColor = (status: NodeStatus, fallback = '#7e8ee8') => {
-      if (status === 'running') return '#3f4fb0';
-      if (status === 'failed') return '#a04a1c';
-      if (status === 'skipped' || status === 'waiting') return '#d4cfca';
-      return fallback;
-    };
-
+    const rows = ROWS[shape];
     const base: Edge[] = [
       {
-        id: 'e-query-sup',
+        id: 'e-query-supervisor',
         source: 'query',
         target: 'supervisor',
         type: 'smoothstep',
         animated: nodeStates.supervisor.status === 'running',
         style: { stroke: '#7e8ee8', strokeWidth: 1.75 },
       },
-      {
-        id: 'e-sup-data',
-        source: 'supervisor',
-        target: 'data',
-        type: 'smoothstep',
-        animated: nodeStates.data.status === 'running',
-        style: {
-          stroke: edgeColor(nodeStates.data.status),
-          strokeWidth: 1.75,
-          strokeDasharray: isDataSkipped ? '5 4' : undefined,
-        },
-      },
-      {
-        id: 'e-sup-knowledge',
-        source: 'supervisor',
-        target: 'knowledge',
-        type: 'smoothstep',
-        animated: nodeStates.knowledge.status === 'running',
-        style: {
-          stroke: edgeColor(nodeStates.knowledge.status),
-          strokeWidth: 1.6,
-          strokeDasharray: isKnowledgeSkipped ? '5 4' : undefined,
-        },
-      },
-      {
-        id: 'e-data-verifier',
-        source: 'data',
-        target: 'verifier',
-        type: 'smoothstep',
-        animated:
-          nodeStates.verifier.status === 'running' && !isDataSkipped,
-        style: {
-          stroke: isDataSkipped ? '#dcd7d2' : edgeColor(nodeStates.verifier.status),
-          strokeWidth: 1.75,
-          strokeDasharray: isDataSkipped ? '5 4' : undefined,
-        },
-      },
-      {
-        id: 'e-knowledge-verifier',
-        source: 'knowledge',
-        target: 'verifier',
-        type: 'smoothstep',
-        animated:
-          nodeStates.verifier.status === 'running' && !isKnowledgeSkipped,
-        style: {
-          stroke: isKnowledgeSkipped ? '#dcd7d2' : edgeColor(nodeStates.verifier.status),
-          strokeWidth: 1.5,
-          strokeDasharray: isKnowledgeSkipped ? '5 4' : undefined,
-        },
-      },
-      {
-        id: 'e-verifier-writer',
-        source: 'verifier',
-        target: 'writer',
-        type: 'smoothstep',
-        animated: nodeStates.writer.status === 'running',
-        style: {
-          stroke: edgeColor(nodeStates.writer.status),
-          strokeWidth: 1.75,
-        },
-      },
     ];
 
-    if (hasRetryLoop) {
+    // every agent of a row feeds every agent of the next row
+    rows.slice(1).forEach((row, i) => {
+      for (const source of rows[i]) {
+        for (const target of row) {
+          const skipped = [source, target].some((role) => nodeStates[role].status === 'skipped');
+          base.push({
+            id: `e-${source}-${target}`,
+            source,
+            target,
+            type: 'smoothstep',
+            animated: !skipped && nodeStates[target].status === 'running',
+            style: {
+              stroke: skipped ? '#dcd7d2' : edgeColor(nodeStates[target].status),
+              strokeWidth: 1.7,
+              strokeDasharray: skipped ? '5 4' : undefined,
+            },
+          });
+        }
+      }
+    });
+
+    if (hasRetryLoop && shape !== 'quick') {
       base.push({
         id: 'e-retry-loop',
         source: 'verifier',
@@ -319,16 +238,17 @@ export function MeshGraph({
     }
 
     return base;
-  }, [nodeStates, hasRetryLoop, fullPage]);
+  }, [shape, nodeStates, hasRetryLoop, fullPage]);
 
   return (
-    <div className={fullPage ? 'h-[460px] w-full' : 'h-[372px] w-full'}>
+    <div className={fullPage ? 'h-[520px] w-full' : 'h-[372px] w-full'}>
       <ReactFlow
-        nodes={nodes}
+        key={shape}
+        nodes={nodes.map(sized)}
         edges={edges}
         nodeTypes={nodeTypes}
         fitView
-        fitViewOptions={{ padding: fullPage ? 0.16 : 0.08 }}
+        fitViewOptions={{ padding: fullPage ? 0.16 : 0.08, maxZoom: fullPage ? 1.3 : 1.1 }}
         nodesDraggable={false}
         nodesConnectable={false}
         zoomOnScroll={fullPage}

@@ -10,7 +10,8 @@ import {
 } from 'lucide-react';
 import { getRunSummary, streamRunEvents } from '../../services/api';
 import type { AgentEvent, AgentRole, RunSummary } from '../../types';
-import { MeshGraph, type MeshNodeState } from './MeshGraph';
+import { AGENTS, focusRole, graphShape, nodeStatesFrom } from './agents';
+import { MeshGraph } from './MeshGraph';
 import { NodeInspector } from './NodeInspector';
 
 type MeshPanelProps = {
@@ -21,14 +22,6 @@ type MeshPanelProps = {
 
 type PanelTab = 'graph' | 'logs' | 'evaluation';
 
-const INITIAL_NODE_STATES: Record<AgentRole, MeshNodeState> = {
-  supervisor: { status: 'waiting', subtitle: 'Waiting' },
-  data: { status: 'waiting', subtitle: 'Waiting' },
-  knowledge: { status: 'waiting', subtitle: 'Waiting' },
-  verifier: { status: 'waiting', subtitle: 'Waiting' },
-  writer: { status: 'waiting', subtitle: 'Waiting' },
-};
-
 export function MeshPanel({ runId, animate = true, onClose }: MeshPanelProps) {
   const [tab, setTab] = useState<PanelTab>('graph');
   const [runSummary, setRunSummary] = useState<RunSummary | null>(null);
@@ -38,9 +31,13 @@ export function MeshPanel({ runId, animate = true, onClose }: MeshPanelProps) {
 
   useEffect(() => {
     let active = true;
-    getRunSummary(runId).then((summary) => {
-      if (active) setRunSummary(summary);
-    });
+    getRunSummary(runId)
+      .then((summary) => {
+        if (active) setRunSummary(summary);
+      })
+      .catch(() => {
+        if (active) setRunSummary(null);
+      });
     return () => {
       active = false;
     };
@@ -51,10 +48,7 @@ export function MeshPanel({ runId, animate = true, onClose }: MeshPanelProps) {
 
     if (!animate && replayKey === 0) {
       setEventsSoFar(runSummary.events);
-      const hasData = runSummary.events.some(
-        (e) => e.agent === 'data' && e.status !== 'skipped',
-      );
-      setSelectedRole(hasData ? 'data' : 'knowledge');
+      setSelectedRole(focusRole(runSummary.events));
       return;
     }
 
@@ -66,10 +60,9 @@ export function MeshPanel({ runId, animate = true, onClose }: MeshPanelProps) {
         if (ev.status === 'running' || ev.status === 'failed') {
           setSelectedRole(ev.agent);
         } else if (ev.agent === 'writer' && ev.status === 'done') {
-          const usedData = runSummary.events.some(
-            (e) => e.agent === 'data' && e.status === 'done',
-          );
-          setSelectedRole(usedData ? 'data' : 'knowledge');
+          setSelectedRole(focusRole(runSummary.events));
+        } else if (ev.agent === 'assistant') {
+          setSelectedRole('assistant');
         }
       },
       () => {},
@@ -79,16 +72,7 @@ export function MeshPanel({ runId, animate = true, onClose }: MeshPanelProps) {
     return () => stop();
   }, [runId, runSummary, animate, replayKey]);
 
-  const nodeStates = useMemo(() => {
-    const next: Record<AgentRole, MeshNodeState> = { ...INITIAL_NODE_STATES };
-    for (const ev of eventsSoFar) {
-      next[ev.agent] = {
-        status: ev.status,
-        subtitle: ev.subtitle ?? ev.status,
-      };
-    }
-    return next;
-  }, [eventsSoFar]);
+  const nodeStates = useMemo(() => nodeStatesFrom(eventsSoFar), [eventsSoFar]);
 
   const latestByRole = useMemo(() => {
     const map: Partial<Record<AgentRole, AgentEvent>> = {};
@@ -101,13 +85,13 @@ export function MeshPanel({ runId, animate = true, onClose }: MeshPanelProps) {
   }, [eventsSoFar]);
 
   const hasRetryLoop = useMemo(
-    () => eventsSoFar.some((ev) => ev.status === 'failed' || ev.isRetry),
+    () => eventsSoFar.some((ev) => ev.isRetry),
     [eventsSoFar],
   );
 
   const durationLabel = runSummary
     ? `Run ${(runSummary.totalDurationMs / 1000).toFixed(1)} s`
-    : 'Run 4.2 s';
+    : 'Run –';
 
   return (
     <aside
@@ -185,6 +169,7 @@ export function MeshPanel({ runId, animate = true, onClose }: MeshPanelProps) {
         {tab === 'graph' && (
           <div className="flex flex-col gap-3">
             <MeshGraph
+              shape={graphShape(runSummary?.events ?? [])}
               nodeStates={nodeStates}
               selectedRole={selectedRole}
               onSelectRole={setSelectedRole}
@@ -197,19 +182,19 @@ export function MeshPanel({ runId, animate = true, onClose }: MeshPanelProps) {
             <div className="grid grid-cols-3 gap-2.5 pt-1">
               <div className="rounded-[14px] border border-[#1c1a22]/6 bg-[#faf8f6] px-3 py-2.5 text-center">
                 <div className="text-[16px] font-bold text-[#1c1a22]">
-                  {runSummary?.llmCalls ?? 3}
+                  {runSummary?.llmCalls ?? '–'}
                 </div>
                 <div className="text-[11px] text-[#5f5955]">LLM calls</div>
               </div>
               <div className="rounded-[14px] border border-[#1c1a22]/6 bg-[#faf8f6] px-3 py-2.5 text-center">
                 <div className="text-[16px] font-bold text-[#1c1a22]">
-                  {runSummary ? `${(runSummary.tokens / 1000).toFixed(1)}k` : '6.4k'}
+                  {runSummary ? `${(runSummary.tokens / 1000).toFixed(1)}k` : '–'}
                 </div>
                 <div className="text-[11px] text-[#5f5955]">Tokens</div>
               </div>
               <div className="rounded-[14px] border border-[#1c1a22]/6 bg-[#faf8f6] px-3 py-2.5 text-center">
                 <div className="text-[16px] font-bold text-[#1c1a22]">
-                  {runSummary?.groundedPct ?? 100}%
+                  {runSummary ? `${runSummary.groundedPct}%` : '–'}
                 </div>
                 <div className="text-[11px] text-[#5f5955]">Grounded</div>
               </div>
@@ -225,7 +210,7 @@ export function MeshPanel({ runId, animate = true, onClose }: MeshPanelProps) {
                 className="rounded-[14px] border border-[#1c1a22]/6 bg-white p-3"
               >
                 <div className="flex items-center justify-between text-[12px]">
-                  <span className="font-semibold capitalize text-[#1c1a22]">{ev.agent}</span>
+                  <span className="font-semibold text-[#1c1a22]">{AGENTS[ev.agent].label}</span>
                   <span
                     className={`rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${
                       ev.status === 'done'
@@ -260,23 +245,21 @@ export function MeshPanel({ runId, animate = true, onClose }: MeshPanelProps) {
               </div>
               <div className="mt-3 space-y-2.5 text-[13px]">
                 <div className="flex items-center justify-between">
-                  <span className="text-[#5f5955]">Routing match</span>
-                  <span className="font-semibold text-[#3f4fb0]">100%</span>
-                </div>
-                <div className="flex items-center justify-between">
                   <span className="text-[#5f5955]">Groundedness</span>
                   <span className="font-semibold text-[#3f4fb0]">
-                    {runSummary?.groundedPct ?? 100}%
+                    {runSummary ? `${runSummary.groundedPct}%` : '–'}
                   </span>
                 </div>
                 <div className="flex items-center justify-between">
                   <span className="text-[#5f5955]">Verifier checks</span>
-                  <span className="font-semibold text-[#1c1a22]">Passed</span>
+                  <span className="font-semibold capitalize text-[#1c1a22]">
+                    {runSummary?.status ?? '–'}
+                  </span>
                 </div>
                 <div className="flex items-center justify-between">
                   <span className="text-[#5f5955]">Total latency</span>
                   <span className="font-semibold text-[#1c1a22]">
-                    {runSummary ? `${(runSummary.totalDurationMs / 1000).toFixed(1)} s` : '4.2 s'}
+                    {runSummary ? `${(runSummary.totalDurationMs / 1000).toFixed(1)} s` : '–'}
                   </span>
                 </div>
               </div>

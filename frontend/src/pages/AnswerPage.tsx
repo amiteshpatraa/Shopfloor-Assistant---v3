@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { ArrowLeft, PanelRightOpen } from 'lucide-react';
 import { AnswerCard } from '../components/answer/AnswerCard';
+import { PendingQuestion } from '../components/common/PendingQuestion';
 import { PromptBox } from '../components/common/PromptBox';
 import { StateView } from '../components/common/StateView';
 import { StatusPill } from '../components/common/StatusPill';
@@ -16,7 +17,8 @@ export function AnswerPage() {
   const [chat, setChat] = useState<ChatSession | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
+  const [sending, setSending] = useState<string | null>(null);
+  const [failedSend, setFailedSend] = useState<{ question: string; message: string } | null>(null);
   const [panelOpen, setPanelOpen] = useState(true);
   const [activeRunId, setActiveRunId] = useState<string | null>(null);
   const threadEndRef = useRef<HTMLDivElement | null>(null);
@@ -25,6 +27,7 @@ export function AnswerPage() {
     if (!id) return;
     setLoading(true);
     setError(null);
+    setFailedSend(null);
     try {
       const data = await getChatSession(id);
       setChat(data);
@@ -44,26 +47,34 @@ export function AnswerPage() {
   }, [id]);
 
   useEffect(() => {
-    if ((chat?.turns.length ?? 0) > 1) {
+    if ((chat?.turns.length ?? 0) > 1 || sending || failedSend) {
       threadEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
     }
-  }, [chat?.turns.length]);
+  }, [chat?.turns.length, sending, failedSend]);
+
+  const submitting = sending !== null;
+  // the question that has no answer yet: being sent, or failed
+  const unanswered = sending ?? failedSend?.question;
 
   const handleFollowUp = async (question: string) => {
     if (!chat) return;
-    setSubmitting(true);
-    setError(null);
+    setSending(question);
+    setFailedSend(null);
     try {
       const res = await submitQuestion(question, chat.plantFunction, chat.id);
       setChat({ ...res.chat });
       setActiveRunId(res.runId);
       setPanelOpen(true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to send follow-up.');
+      // keep the conversation on screen and offer to send the same question again
+      const message = err instanceof Error ? err.message : 'Failed to send follow-up.';
+      setFailedSend({ question, message });
     } finally {
-      setSubmitting(false);
+      setSending(null);
     }
   };
+
+  const context = Object.values(chat?.memory?.focus ?? {});
 
   const animateState = Boolean(
     (location.state as { animateRunId?: string } | null)?.animateRunId,
@@ -158,6 +169,19 @@ export function AnswerPage() {
                     <AnswerCard answer={turn.answer} />
                   </div>
                 ))}
+              {unanswered && <PendingQuestion text={unanswered} />}
+              {submitting && (
+                <StateView state="loading" compact title="Agents are working on your question" />
+              )}
+              {failedSend && !submitting && (
+                <StateView
+                  state="error"
+                  compact
+                  title="Could not answer"
+                  description={failedSend.message}
+                  onRetry={() => handleFollowUp(failedSend.question)}
+                />
+              )}
               <div ref={threadEndRef} />
             </div>
           </div>
@@ -165,6 +189,12 @@ export function AnswerPage() {
           {/* Bottom follow-up bar */}
           <div className="px-5 pt-2 pb-4 sm:px-7 sm:pb-5">
             <div className="mx-auto w-full max-w-[920px]">
+              {context.length > 0 && (
+                <p className="mb-2 px-1 text-[11.5px] text-[#5f5955]">
+                  <span className="font-semibold">Conversation context: </span>
+                  {context.join(' · ')}
+                </p>
+              )}
               <PromptBox
                 variant="followup"
                 placeholder="Ask a follow-up"
