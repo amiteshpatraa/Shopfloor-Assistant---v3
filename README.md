@@ -6,7 +6,7 @@ A chat assistant for a demo manufacturing plant. It answers from a linked plant 
 
 ```
 frontend/   React app (Vite, TypeScript, Tailwind)
-backend/    FastAPI, LangGraph, Gemini, SQLite
+backend/    FastAPI, LangGraph, SQLite, model fallback
   app/        agents, services, database, HTTP API
   prompts/    one editable prompt file per agent
   documents/  PDF documents the assistant cites

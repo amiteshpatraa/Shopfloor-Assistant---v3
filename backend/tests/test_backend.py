@@ -13,7 +13,7 @@ os.environ["DATA_DIR"] = TEMP.name
 os.environ["CACHE_ENABLED"] = "true"
 # fixed model names, so the tests do not depend on what backend/.env says
 os.environ.update(GEMINI_MODEL="main-model", GEMINI_FAST_MODEL="fast-model", GEMINI_FALLBACK_MODELS="backup-model",
-                  GROQ_API_KEY="")
+                  NVIDIA_API_KEY="", GROQ_API_KEY="", OPENROUTER_API_KEY="")
 
 import httpx  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
@@ -268,10 +268,33 @@ class BackendTest(unittest.TestCase):
             self.assertFalse(strict["schema"]["additionalProperties"])
             self.assertFalse(strict["schema"]["$defs"]["ChartPlan"]["additionalProperties"])
             self.assertNotIn("additionalProperties", schema)  # the original is left alone
-            for status, error in [(429, llm.Busy), (413, llm.Busy), (400, llm.Busy), (401, llm.LLMError)]:
-                with self.assertRaises(error) as caught:
+            for status in (400, 401, 410, 413, 429):  # any failure moves on to the next model
+                with self.assertRaises(llm.Busy):
                     llm._call("groq:openai/gpt-oss-120b", "s", "p", schema, "low")
-                self.assertEqual(isinstance(caught.exception, llm.Busy), error is llm.Busy)
+
+    def test_provider_order_and_requests(self):
+        env = {"NVIDIA_API_KEY": "n", "NVIDIA_MODELS": "nv/a", "GROQ_API_KEY": "g", "GROQ_MODELS": "gq/b",
+               "OPENROUTER_API_KEY": "o", "OPENROUTER_MODELS": "google/gemma-x:free,or/c:free",
+               "GEMINI_FALLBACK_MODELS": "gemma-y,backup-model"}
+        sent = []
+
+        def post(url, json=None, headers=None, **kwargs):
+            sent.append((url, headers["Authorization"], json))
+            return httpx.Response(200, json=reply)
+
+        with mock.patch.dict(os.environ, env), mock.patch.object(httpx, "post", post):
+            self.assertEqual(llm.chain(), ["nvidia:nv/a", "main-model", "backup-model", "groq:gq/b",
+                                           "openrouter:or/c:free", "gemma-y", "openrouter:google/gemma-x:free"])
+            reply = {"choices": [{"message": {"content": "{}"}}]}
+            for name in ("nvidia:nv/a", "openrouter:or/c:free"):
+                llm._call(name, "s", "p", Draft.model_json_schema(), "low")
+            self.assertEqual([(url.split("/")[2], key, body["model"]) for url, key, body in sent], [
+                ("integrate.api.nvidia.com", "Bearer n", "nv/a"), ("openrouter.ai", "Bearer o", "or/c:free")])
+            for _, _, body in sent:
+                self.assertIn("JSON schema", body["messages"][0]["content"])
+            reply = {"error": {"message": "upstream failed"}}  # status 200 without a reply
+            with self.assertRaises(llm.Busy):
+                llm._call("openrouter:or/c:free", "s", "p", Draft.model_json_schema(), "low")
 
     def test_verifier_retries_once(self):
         _, run = self.ask(FakeModel(verdicts=[False, True]))

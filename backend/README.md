@@ -1,6 +1,6 @@
 # Shopfloor Assistant backend
 
-FastAPI, LangGraph, Gemini and SQLite. All plant data is dummy data.
+FastAPI, LangGraph, SQLite, and models from NVIDIA, Gemini, Groq and OpenRouter. All plant data is dummy data.
 
 ## Setup
 
@@ -24,7 +24,7 @@ uv pip install -p backend/.venv -r backend/requirements.txt
 cp -n backend/.env.example backend/.env
 ```
 
-4. Open `backend/.env` and put your key after `GEMINI_API_KEY=`. Get a key at <https://aistudio.google.com/apikey>. The file is ignored by git.
+4. Open `backend/.env` and put your key after `GEMINI_API_KEY=`. Get a key at <https://aistudio.google.com/apikey>. The file is ignored by git. Keys for NVIDIA, Groq and OpenRouter are optional, see [Models and fallback](#models-and-fallback).
 
 5. Start the backend.
 
@@ -95,24 +95,39 @@ Views (`v_production`, `v_downtime`, `v_quality`, `v_defects`, `v_part_coverage`
 
 ## Models and fallback
 
-Settings in `.env`: `GEMINI_MODEL`, `GEMINI_FAST_MODEL`, `GEMINI_FALLBACK_MODELS`. When a model is busy, unavailable or slower than 40 seconds, the next one is tried and the failed one goes to the back of the queue for 2 minutes. The Agent mesh page shows which model answered each step.
+Models are tried in this order. A provider is used only when its key is set in `.env`.
 
-To use one model only, set `GEMINI_MODEL` and `GEMINI_FAST_MODEL` to it and leave `GEMINI_FALLBACK_MODELS=` empty. A busy single model is tried 4 times, waiting out a rate limit of up to 45 seconds, then the question fails. Gemma models are always called with `minimal` thinking.
+| Order | Provider | Key | Model list |
+|---|---|---|---|
+| 1 | NVIDIA | `NVIDIA_API_KEY` | `NVIDIA_MODELS` |
+| 2 | Gemini API | `GEMINI_API_KEY` | `GEMINI_MODEL`, `GEMINI_FAST_MODEL`, `GEMINI_FALLBACK_MODELS` |
+| 3 | Groq | `GROQ_API_KEY` | `GROQ_MODELS` |
+| 4 | OpenRouter | `OPENROUTER_API_KEY` | `OPENROUTER_MODELS` |
+| Last | Every model with `gemma` in its name, from any provider | | |
 
-Every model call is printed in the backend terminal: agent step, model, time, tokens or the error. To test every model in the fallback chain with one small request each:
+- When a model fails (busy, rate limited, unavailable, key rejected, unreadable reply, or no response for 40 seconds), the next one is tried and the failed one goes to the back of the queue for 2 minutes.
+- Fallback reacts to failures only. A weak but readable reply is not retried on another model. The verifier and the number check mark such answers as unverified.
+- When every model is failing, one step can take several minutes before the question fails.
+- One exception stops the chain: a missing or rejected Gemini key ends the question with an error when the Gemini step is reached.
+- The Agent mesh page shows which model answered each step. Logs show `nvidia:<model>`, `groq:<model>` or `openrouter:<model>`; a name without a prefix is a Gemini API model.
+- NVIDIA, Groq and OpenRouter receive the question, chat context, database rows and document sections for the steps they answer. Free endpoints may log prompts, so use dummy data only.
+
+Every model call is printed in the backend terminal: agent step, model, time, tokens or the error. To test every model in the chain with one small request each:
 
 ```bash
 cd backend && .venv/bin/python -m app.services.llm
 ```
 
-## Groq fallback
+This uses one request per model from each provider's quota.
 
-Put your key after `GROQ_API_KEY=` in `.env` and restart. The models in `GROQ_MODELS` are then tried, in order, after the Gemini API models. Logs show them as `groq:<model>`.
+To use one model only, set `GEMINI_MODEL` and `GEMINI_FAST_MODEL` to it, leave `GEMINI_FALLBACK_MODELS=` empty and clear the other providers' keys. A busy single model is tried 4 times, waiting out a rate limit of up to 45 seconds. Gemini API Gemma models are always called with `minimal` thinking.
 
-- Used for chat: `openai/gpt-oss-120b`, `openai/gpt-oss-20b`, `qwen/qwen3.8-27b`. All three accept a strict JSON schema.
-- Speech, text-to-speech, prompt guard and moderation models cannot do this job.
-- Groq receives the question, chat context, database rows and document sections for the steps it answers.
-- The free plan allows about 8,000 tokens per minute for each GPT-OSS model. Qwen also has a limit of 1,000 output tokens per minute, so it is last. A step that hits a limit moves to the next model.
+### Provider limits
+
+- **OpenRouter:** the free plan allows 50 requests per day across all free models. One data question uses about 4 requests. The limit resets at 00:00 UTC.
+- **Groq:** about 8,000 tokens per minute for each GPT-OSS model. Qwen also has a limit of 1,000 output tokens per minute, so it is last.
+- Only chat models are listed. Speech, embedding, rerank, decision and moderation models cannot do this job.
+- `deepseek-v4.1-flash` is not listed: NVIDIA retired it on 16 November 2026.
 
 ## Cache
 
@@ -145,7 +160,7 @@ cd backend && .venv/bin/python -m app.evaluate
 | `app/main.py` | HTTP API |
 | `app/config.py` | Folder locations and `.env` |
 | `app/agents/` | One file per agent, plus `graph.py`, `state.py`, `schemas.py` |
-| `app/services/llm.py` | Gemini and Groq calls, fallback and reply cache. Extend `_call` to add another provider |
+| `app/services/llm.py` | Model calls, fallback and reply cache. Add an OpenAI-compatible provider in `PROVIDERS` |
 | `app/services/sql_tool.py` | Guarded read-only SQL |
 | `app/services/documents.py` | PDF reading and search |
 | `app/services/answer_builder.py` | Charts, tables, references, totals and number checks |

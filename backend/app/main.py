@@ -41,7 +41,7 @@ class Ask(BaseModel):
 
 @app.get("/api/health")
 def health():
-    return {"ok": True, "model": llm.model(), "fastModel": llm.model(True), "modelOrder": llm.chain(),
+    return {"ok": True, "model": llm.chain()[0], "fastModel": llm.chain(True)[0], "modelOrder": llm.chain(),
             "keyConfigured": bool(os.getenv("GEMINI_API_KEY"))}
 
 

@@ -1,4 +1,4 @@
-"""The only file that talks to model providers (Gemini API and Groq). To add another, extend `_call`."""
+"""The only file that talks to model providers: the Gemini API, plus any OpenAI-compatible one listed in `PROVIDERS`."""
 import hashlib
 import json
 import logging
@@ -22,10 +22,21 @@ MAX_WAIT_S = 45  # longest wait when a rate limit says when to come back
 # 403/404: model not available to this key. The rest: busy, rate limited or server trouble.
 TRY_NEXT = {403, 404, 408, 429, 500, 502, 503, 504}
 _cooling: dict[str, float] = {}
-GROQ = "groq:"  # marks a Groq model in the fallback chain
-GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
-GROQ_DEFAULT = "openai/gpt-oss-120b,openai/gpt-oss-20b,qwen/qwen3.8-27b"
+# OpenAI-compatible providers: prefix of the model id -> (URL, key variable, models used when <PREFIX>_MODELS is unset)
+PROVIDERS = {
+    "nvidia": ("https://integrate.api.nvidia.com/v1/chat/completions", "NVIDIA_API_KEY",
+               "nvidia/nemotron-3.5-super-vl-120b-a12b,nvidia/nemotron-3.5-lightning-30b-a3b,"
+               "nvidia/nemotron-3-ultra-550b-a55b"),
+    "groq": ("https://api.groq.com/openai/v1/chat/completions", "GROQ_API_KEY",
+             "openai/gpt-oss-120b,openai/gpt-oss-20b,qwen/qwen3.8-27b"),
+    "openrouter": ("https://openrouter.ai/api/v1/chat/completions", "OPENROUTER_API_KEY",
+                   "nvidia/nemotron-3-ultra-550b-a55b:free,particle-ai/particle-1:free,"
+                   "nvidia/nemotron-3.5-super-vl:free,nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free,"
+                   "nvidia/nemotron-3.5-lightning:free,recursive/flint-v1.0:free,baidu/ernie-5.5-flash-preview:free,"
+                   "liquid/lfm-3-1.7b:free,google/gemma-4-26b-a4b-it:free,google/gemma-4-31b-it:free"),
+}
 GROQ_MAX_OUTPUT = 2500  # free plan allows 8,000 tokens per minute, so leave room for the prompt
+MAX_OUTPUT = 4000  # NVIDIA and OpenRouter
 
 
 class LLMError(RuntimeError):
@@ -50,15 +61,22 @@ def model(fast: bool = False) -> str:
     return os.getenv("GEMINI_MODEL") or "gemini-4-hydrogen"
 
 
+def _listed(provider: str) -> list[str]:
+    """This provider's models, as `provider:model`. Empty when its key is not set."""
+    _, key_variable, default = PROVIDERS[provider]
+    if not os.getenv(key_variable):
+        return []
+    names = os.getenv(f"{provider.upper()}_MODELS", default).split(",")
+    return [f"{provider}:{name.strip()}" for name in names if name.strip()]
+
+
 def chain(fast: bool = False) -> list[str]:
-    """Models to try in order. A model that just failed moves to the back for a short while."""
+    """Models to try in order: NVIDIA, Gemini API, Groq, OpenRouter, with every Gemma model after the rest.
+    A model that just failed moves to the back for a short while."""
     backups = os.getenv("GEMINI_FALLBACK_MODELS", "gemini-3.8-flash,gemini-3.5-flash-lite").split(",")
-    order = [model(fast), *backups]
-    if os.getenv("GROQ_API_KEY"):  # Groq models come after the Gemini API ones
-        groq = os.getenv("GROQ_MODELS", GROQ_DEFAULT).split(",")
-        order += [GROQ + m.strip() for m in groq if m.strip()]
+    order = [*_listed("nvidia"), model(fast), *backups, *_listed("groq"), *_listed("openrouter")]
     order = list(dict.fromkeys(m.strip() for m in order if m.strip()))
-    return sorted(order, key=lambda m: _cooling.get(m, 0) > time.monotonic())
+    return sorted(order, key=lambda m: (_cooling.get(m, 0) > time.monotonic(), "gemma" in m))
 
 
 def cache_enabled() -> bool:
@@ -82,43 +100,55 @@ def _client(api_key: str):
 
 
 def _strict(node):
-    """Groq strict mode needs `additionalProperties: false` on every object."""
+    """Strict JSON schema mode needs `additionalProperties: false` on every object."""
     if isinstance(node, dict):
         closed = {"additionalProperties": False} if "properties" in node else {}
         return {**{key: _strict(value) for key, value in node.items()}, **closed}
     return [_strict(item) for item in node] if isinstance(node, list) else node
 
 
-def _call_groq(model_id: str, system: str, prompt: str, schema: dict, thinking: str) -> tuple[str, int]:
-    name = model_id.removeprefix(GROQ)
-    body = {
-        "model": name,
-        "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
-        "response_format": {"type": "json_schema", "json_schema": {
-            "name": schema.get("title", "reply"), "strict": True, "schema": _strict(schema)}},
-        "max_completion_tokens": GROQ_MAX_OUTPUT,
-    }
-    if name.startswith("openai/gpt-oss"):
-        body |= {"reasoning_effort": thinking if thinking in ("low", "medium", "high") else "low",
-                 "include_reasoning": False}
-    elif name.startswith("qwen/"):
-        body |= {"reasoning_effort": "none", "reasoning_format": "hidden"}
+def _call_compatible(model_id: str, system: str, prompt: str, schema: dict, thinking: str) -> tuple[str, int]:
+    provider, name = model_id.split(":", 1)
+    url, key_variable, _ = PROVIDERS[provider]
+    strict = _strict(schema)
+    body = {"model": name, "response_format": {"type": "json_schema", "json_schema": {
+        "name": schema.get("title", "reply"), "strict": True, "schema": strict}}}
+    if provider == "groq":
+        body["max_completion_tokens"] = GROQ_MAX_OUTPUT
+        if name.startswith("openai/gpt-oss"):
+            body |= {"reasoning_effort": thinking if thinking in ("low", "medium", "high") else "low",
+                     "include_reasoning": False}
+        elif name.startswith("qwen/"):
+            body |= {"reasoning_effort": "none", "reasoning_format": "hidden"}
+    else:
+        # not every free endpoint enforces response_format, so the shape is also asked for in words
+        system += ("\n\nReply with only one JSON object that matches this JSON schema:\n"
+                   + json.dumps(strict, separators=(",", ":")))
+        body["max_tokens"] = MAX_OUTPUT
+        if provider == "nvidia":
+            body["chat_template_kwargs"] = {"enable_thinking": False, "thinking": False}
+        else:
+            body["reasoning"] = {"effort": "low", "exclude": True}
+    body["messages"] = [{"role": "system", "content": system}, {"role": "user", "content": prompt}]
     try:
-        response = httpx.post(GROQ_URL, json=body, timeout=TIMEOUT_S,
-                              headers={"Authorization": f"Bearer {os.getenv('GROQ_API_KEY')}"})
+        response = httpx.post(url, json=body, timeout=TIMEOUT_S,
+                              headers={"Authorization": f"Bearer {os.getenv(key_variable)}"})
     except httpx.HTTPError as err:
         raise Busy(f"{model_id}: {type(err).__name__}") from err
+    # bad key, rate limit, request too large, overload, model gone, invalid reply: try the next model
     if response.status_code == 401:
-        raise LLMError("Groq rejected the key. Check GROQ_API_KEY in backend/.env.")
-    if response.status_code != 200:  # rate limit, request too large, overload, invalid reply: try the next model
+        raise Busy(f"{model_id}: key rejected, check {key_variable} in backend/.env") from RuntimeError(response.text[:300])
+    if response.status_code != 200:
         raise Busy(f"{model_id}: {response.status_code}") from RuntimeError(response.text[:300])
     data = response.json()
-    return data["choices"][0]["message"]["content"] or "", (data.get("usage") or {}).get("total_tokens", 0)
+    if not data.get("choices"):  # OpenRouter can report an upstream error with status 200
+        raise Busy(f"{model_id}: no reply") from RuntimeError(response.text[:300])
+    return data["choices"][0]["message"].get("content") or "", (data.get("usage") or {}).get("total_tokens", 0)
 
 
 def _call(model_id: str, system: str, prompt: str, schema: dict, thinking: str) -> tuple[str, int]:
-    if model_id.startswith(GROQ):
-        return _call_groq(model_id, system, prompt, schema, thinking)
+    if model_id.split(":", 1)[0] in PROVIDERS:
+        return _call_compatible(model_id, system, prompt, schema, thinking)
     api_key = os.getenv("GEMINI_API_KEY")
     if not api_key:
         raise LLMError("GEMINI_API_KEY is not set. Add it to backend/.env and restart the backend.")
@@ -203,6 +233,9 @@ if __name__ == "__main__":  # check every model in the fallback chain:  python -
         start = time.monotonic()
         try:
             text, tokens = _call(model_id, "Answer in one word.", "Say OK.", Ping.model_json_schema(), "low")
+            Ping.model_validate_json(text)
             print(f"OK    {model_id}  {time.monotonic() - start:.1f}s  {tokens} tokens  {text}")
+        except ValueError:
+            print(f"FAIL  {model_id}  {time.monotonic() - start:.1f}s  unreadable reply")
         except LLMError as err:
             print(f"FAIL  {model_id}  {time.monotonic() - start:.1f}s  {str(err.__cause__ or err)[:300]}")

@@ -2,6 +2,16 @@ import { useEffect, useRef, useState } from 'react';
 import { getSimulationMode, setSimulationMode } from '../../services/api';
 import type { ApiSimulationMode } from '../../types';
 
+/** Returns "Shift A", "Shift B", or "Shift C" based on current local time.
+ *  Shift A: 06:00–14:00  |  Shift B: 14:00–22:00  |  Shift C (Night): 22:00–06:00
+ */
+function getCurrentShift(): string {
+  const h = new Date().getHours();
+  if (h >= 6 && h < 14) return 'Shift A';
+  if (h >= 14 && h < 22) return 'Shift B';
+  return 'Shift C';
+}
+
 type StatusPillProps = {
   variant?: 'shift' | 'compact';
   onModeChange?: (mode: ApiSimulationMode) => void;
@@ -60,7 +70,7 @@ export function StatusPill({ variant = 'shift', onModeChange }: StatusPillProps)
       >
         {variant === 'shift' ? (
           <>
-            <span className="font-semibold text-[#1c1a22]">Shift B</span>
+            <span className="font-semibold text-[#1c1a22]">{getCurrentShift()}</span>
             <span className="text-[#5f5955]">·</span>
             <span className="font-medium text-[#a04a1c]">
               {mode === 'normal' ? 'Demo data' : `Demo (${mode})`}
