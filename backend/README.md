@@ -131,13 +131,13 @@ To use one model only, set `GEMINI_MODEL` and `GEMINI_FAST_MODEL` to it, leave `
 
 ## Cache
 
-Stored in `data/app.db`.
+Stored with the chats: in `data/app.db`, or in Postgres when `DATABASE_URL` is set.
 
 - **Answer cache:** a verified answer is reused for the same question and plant area. It ignores case, spacing and punctuation. A repeated first question costs 0 tokens. A repeated follow-up costs one supervisor call.
 - **Model reply cache:** identical model requests are not sent twice. Rejected SQL and replies behind unverified answers are removed.
 - A new day, or a changed database, PDF or prompt, gives new answer keys.
 
-Settings: `CACHE_ENABLED`, `CACHE_TTL_HOURS`. To clear the cache and all chats, stop the backend and delete `data/app.db`.
+Settings: `CACHE_ENABLED`, `CACHE_TTL_HOURS`. To clear the cache and all chats, stop the backend and delete `data/app.db`, or empty the `shopfloor.docs` table in Postgres.
 
 ## Tests and evaluation
 
@@ -168,9 +168,19 @@ cd backend && .venv/bin/python -m app.evaluate
 | `app/database/` | Schema, dummy data, app storage |
 | `app/evaluate.py` | Benchmark questions |
 
+## Deployment
+
+Vercel builds the app from `vercel.json`: the Vite frontend and this backend.
+
+- Live address: <https://shopfloor-assistant.vercel.app>. Pushing to the production branch, `deploy/vercel-supabase`, updates it.
+- `DATABASE_URL` and the model keys are set in the Vercel project's environment variables, for Production. A changed variable applies from the next deployment.
+- `DATABASE_URL` is Supabase's "Transaction pooler" string (port 6543). Chats, runs, cache and evaluation results go to the table `shopfloor.docs`.
+- Plant data stays in SQLite. On Vercel it is rebuilt in `/tmp` when a server instance starts.
+- If `backend/.env` has the same `DATABASE_URL`, the local app and the live app share chats.
+
 ## Limits
 
-- No login. Keep the server on your own machine.
+- No login. The live app is public: anyone with the address can read recent chats and use the model quotas.
 - The agent graph animates after the answer is ready. It is a replay of the real run, not a live stream.
 - Document search matches keywords, so a question worded very differently from the document may miss it.
 - Free-tier use may be used by Google to improve its products. Do not put real company data in this project. Check your current rate limits in AI Studio.
