@@ -18,7 +18,7 @@ TIMEOUT_S = 40
 COOLDOWN_S = 120
 SINGLE_MODEL_TRIES = 4  # with no backup model, a busy one is asked again
 RETRY_WAIT_S = 2
-CALL_BUDGET_S = 90  # no new model is tried after this, so a request ends before the host cuts it off (300 s)
+CALL_BUDGET_S = 90  # per model call: no new model is tried after this. ponytail: a request makes several calls, add a per-request deadline if the host's 300 s limit is hit
 MAX_WAIT_S = 45  # longest wait when a rate limit says when to come back
 # 403/404: model not available to this key. The rest: busy, rate limited or server trouble.
 TRY_NEXT = {403, 404, 408, 429, 500, 502, 503, 504}

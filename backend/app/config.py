@@ -10,7 +10,7 @@ load_dotenv(ROOT / ".env")
 
 ON_VERCEL = bool(os.getenv("VERCEL"))
 if ON_VERCEL:  # servers run in UTC; "today" must mean the plant's day (Pune)
-    os.environ["TZ"] = "Asia/Kolkata"
+    os.environ["TZ"] = "IST-5:30"  # POSIX form: no zone files needed, India has no daylight saving
     time.tzset()
 
 PROMPT_DIR = ROOT / "prompts"
