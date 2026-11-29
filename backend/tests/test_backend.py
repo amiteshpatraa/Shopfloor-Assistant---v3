@@ -359,6 +359,12 @@ class BackendTest(unittest.TestCase):
         _, again = self.ask(fake)
         self.assertGreater(again["llmCalls"], 0)
 
+    def test_database_password_symbols_are_encoded(self):
+        good = "postgresql://postgres.ref:p%23a%2Fs%3Fs%40w@host:6543/postgres"
+        self.assertEqual(storage.encoded("postgresql://postgres.ref:p#a/s?s@w@host:6543/postgres"), good)
+        self.assertEqual(storage.encoded(good), good)  # already encoded: unchanged
+        self.assertEqual(storage.encoded("postgresql://postgres@127.0.0.1/db"), "postgresql://postgres@127.0.0.1/db")
+
     def test_errors_and_read_endpoints(self):
         for path in ("/api/runs/nope", "/api/runs/latest", "/api/chats/nope", "/api/documents/nope.pdf",
                      "/api/documents/..%2F.env"):

@@ -8,6 +8,7 @@ import sqlite3
 import time
 from contextlib import contextmanager
 from datetime import datetime
+from urllib.parse import quote, unquote
 
 from ..config import data_dir
 
@@ -24,6 +25,17 @@ def execute(conn, sql: str, params: tuple = ()):
     return conn.execute(sql, params)
 
 
+def encoded(url: str) -> str:
+    """Percent-encode the password. Pasted as typed, symbols such as # / ? break the address."""
+    scheme, _, rest = url.strip().partition("://")
+    login, at, host = rest.rpartition("@")
+    user, colon, password = login.partition(":")
+    if not (at and colon):
+        return url
+    # ponytail: a password that literally contains %XX is read as already encoded
+    return f"{scheme}://{user}:{quote(unquote(password), safe='')}@{host}"
+
+
 @contextmanager
 def app_db():
     """One transaction: commit on success, rollback on error."""
@@ -32,7 +44,7 @@ def app_db():
 
         # ponytail: one connection per call. Add a pool if latency matters.
         # prepare_threshold=None: Supabase's transaction pooler cannot keep prepared statements.
-        with psycopg.connect(url, prepare_threshold=None, connect_timeout=10) as conn:
+        with psycopg.connect(encoded(url), prepare_threshold=None, connect_timeout=10) as conn:
             if url not in _ready:
                 conn.execute("SELECT pg_advisory_xact_lock(hashtext('shopfloor.docs'))")  # two cold starts at once
                 conn.execute("CREATE SCHEMA IF NOT EXISTS shopfloor")
