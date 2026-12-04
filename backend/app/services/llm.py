@@ -25,6 +25,7 @@ TRY_NEXT = {403, 404, 408, 429, 500, 502, 503, 504}
 _cooling: dict[str, float] = {}
 # OpenAI-compatible providers: prefix of the model id -> (URL, key variable, models used when <PREFIX>_MODELS is unset)
 PROVIDERS = {
+    "openai": ("https://api.openai.com/v1/chat/completions", "OPENAI_API_KEY", "gpt-5.4-mini"),  # paid
     "nvidia": ("https://integrate.api.nvidia.com/v1/chat/completions", "NVIDIA_API_KEY",
                "nvidia/nemotron-3.5-super-vl-120b-a12b,nvidia/nemotron-3.5-lightning-30b-a3b,"
                "nvidia/nemotron-3-ultra-550b-a55b"),
@@ -37,7 +38,7 @@ PROVIDERS = {
                    "liquid/lfm-3-1.7b:free,google/gemma-4-26b-a4b-it:free,google/gemma-4-31b-it:free"),
 }
 GROQ_MAX_OUTPUT = 2500  # free plan allows 8,000 tokens per minute, so leave room for the prompt
-MAX_OUTPUT = 4000  # NVIDIA and OpenRouter
+MAX_OUTPUT = 4000  # OpenAI, NVIDIA and OpenRouter
 
 
 class LLMError(RuntimeError):
@@ -72,10 +73,10 @@ def _listed(provider: str) -> list[str]:
 
 
 def chain(fast: bool = False) -> list[str]:
-    """Models to try in order: NVIDIA, Gemini API, Groq, OpenRouter, with every Gemma model after the rest.
+    """Models to try in order: OpenAI, NVIDIA, Gemini API, Groq, OpenRouter, with every Gemma model after the rest.
     A model that just failed moves to the back for a short while."""
     backups = os.getenv("GEMINI_FALLBACK_MODELS", "gemini-3.8-flash,gemini-3.5-flash-lite").split(",")
-    order = [*_listed("nvidia"), model(fast), *backups, *_listed("groq"), *_listed("openrouter")]
+    order = [*_listed("openai"), *_listed("nvidia"), model(fast), *backups, *_listed("groq"), *_listed("openrouter")]
     order = list(dict.fromkeys(m.strip() for m in order if m.strip()))
     return sorted(order, key=lambda m: (_cooling.get(m, 0) > time.monotonic(), "gemma" in m))
 
@@ -114,7 +115,10 @@ def _call_compatible(model_id: str, system: str, prompt: str, schema: dict, thin
     strict = _strict(schema)
     body = {"model": name, "response_format": {"type": "json_schema", "json_schema": {
         "name": schema.get("title", "reply"), "strict": True, "schema": strict}}}
-    if provider == "groq":
+    if provider == "openai":
+        body |= {"max_completion_tokens": MAX_OUTPUT,
+                 "reasoning_effort": thinking if thinking in ("low", "medium", "high") else "low"}
+    elif provider == "groq":
         body["max_completion_tokens"] = GROQ_MAX_OUTPUT
         if name.startswith("openai/gpt-oss"):
             body |= {"reasoning_effort": thinking if thinking in ("low", "medium", "high") else "low",

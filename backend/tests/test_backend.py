@@ -13,7 +13,7 @@ os.environ["DATA_DIR"] = TEMP.name
 os.environ["CACHE_ENABLED"] = "true"
 # fixed model names, so the tests do not depend on what backend/.env says
 os.environ.update(GEMINI_MODEL="main-model", GEMINI_FAST_MODEL="fast-model", GEMINI_FALLBACK_MODELS="backup-model",
-                  NVIDIA_API_KEY="", GROQ_API_KEY="", OPENROUTER_API_KEY="")
+                  OPENAI_API_KEY="", NVIDIA_API_KEY="", GROQ_API_KEY="", OPENROUTER_API_KEY="")
 # never the real database from backend/.env. TEST_DATABASE_URL runs the tests on a throwaway Postgres.
 os.environ["DATABASE_URL"] = os.getenv("TEST_DATABASE_URL", "")
 

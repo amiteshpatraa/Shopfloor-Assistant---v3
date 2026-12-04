@@ -99,6 +99,7 @@ Models are tried in this order. A provider is used only when its key is set in `
 
 | Order | Provider | Key | Model list |
 |---|---|---|---|
+| 0 | OpenAI (paid) | `OPENAI_API_KEY` | `OPENAI_MODELS`, default `gpt-5.4-mini` |
 | 1 | NVIDIA | `NVIDIA_API_KEY` | `NVIDIA_MODELS` |
 | 2 | Gemini API | `GEMINI_API_KEY` | `GEMINI_MODEL`, `GEMINI_FAST_MODEL`, `GEMINI_FALLBACK_MODELS` |
 | 3 | Groq | `GROQ_API_KEY` | `GROQ_MODELS` |
